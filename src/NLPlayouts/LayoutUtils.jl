@@ -24,6 +24,15 @@ function to_ComponentArray(arg::Vector{Tuple{BD, T}}) where {BD <: AbstractBlock
 end
 
 
+function to_Vector(arg::Integer)
+    error("Cannot convert Integer in Vector{Tuple{<:AbstractBlockDescriptor,<:Union{AbstractVector, Integer}}} to Vector")
+end
+to_Vector(arg::AbstractVector) = collect(arg)
+function to_Vector(arg::Vector{Tuple{BD, T}}) where {BD <: AbstractBlockDescriptor, T <: Union{AbstractVector, Integer}}
+    arg .|> last .|> to_Vector |> Base.splat(vcat)
+end
+
+
 _to_UR!(arg::Integer, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} = 
     UnitRange(start[], (start[] += I(arg)) - I(1))
 _to_UR!(arg::UnitRange, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} = 
@@ -135,31 +144,36 @@ function has_parent_subtype(@nospecialize(blk::BlockDescriptor), TP::Type{T}) wh
     return blocktypeof(blk) <: T || (!isnothing(blk.parent) && has_parent_subtype(blk.parent, TP))
 end
 
-function hessBlocks(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-    return layout.vBlocks |> Base.Fix1(filter, x -> blocktypeof(x) <: Hess) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.vLayout, x)))))
+
+function blocks_of_type(::Type{T}, layout::Layout) where T <: Block
+    return layout.blocks |> Base.Fix{1}(filter, blk -> blocktypeof(blk) <: T) |> collect
 end
 
-function hessBlockSizes(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-    hBlocks = hessBlocks(layout)
-    length(hBlocks) == 0 && return [axlength(layout.vLayout)]
-    return hBlocks .|> Base.Fix1(axsublength, layout.vLayout)
+function sort!(arr::AbstractVector{T}, layout::Layout) where T <: Block
+    return sort!(arr, by = (x -> first(axsubrange(layout.ax, x))))
 end
 
-function hessBlockIndexZeroBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-    return cumsum(Int64[0, hessBlockSizes(layout)...])
-end
+# function hessBlocks(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
+#     return layout.vBlocks |> Base.Fix1(filter, x -> blocktypeof(x) <: Hess) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.vLayout, x)))))
+# end
 
-function hessBlockIndexOneBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-    return cumsum(Int64[1, hessBlockSizes(layout)...])
-end
+# function hessBlockSizes(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
+#     hBlocks = hessBlocks(layout)
+#     length(hBlocks) == 0 && return [axlength(layout.vLayout)]
+#     return hBlocks .|> Base.Fix1(axsublength, layout.vLayout)
+# end
 
-function subBlocks(layout::NLPlayout{VB,VL,CB,CL}, @nospecialize(blk::BlockDescriptor)) where {VB, VL <: ComponentArrays.Axis, CB, CL <: ComponentArrays.Axis}
+# function hessBlockIndexZeroBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
+#     return cumsum(Int64[0, hessBlockSizes(layout)...])
+# end
+
+# function hessBlockIndexOneBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
+#     return cumsum(Int64[1, hessBlockSizes(layout)...])
+# end
+
+function subblocks(@nospecialize(blk::BlockDescriptor), layout::Layout)
     let __MP = tagmap(layout)
-        if blk in layout.vBlocks
-            return axsubkeys(layout.vLayout, blk) .|> x->__MP[x]
-        elseif blk in layout.cBlocks
-            return axsubkeys(layout.cLayout, blk) .|> x->__MP[x]
-        end
+        blk in layout.blocks && return axsubkeys(layout.vLayout, blk) .|> x->__MP[x]
     end
-    error("Block is not part of the given NLPlayout")
+    error("Block is not part of the given Layout")
 end

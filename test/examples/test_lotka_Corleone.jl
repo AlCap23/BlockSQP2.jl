@@ -7,6 +7,7 @@ using Random
 
 using Optimization
 using OptimizationMOI
+using SparseArrays
 
 using Test
 
@@ -72,18 +73,32 @@ end
 const N_match::Int64 = Corleone.get_number_of_shooting_constraints(mslayer, msps, msst)
 matching_fun(p::AbstractVector{T}) where {T} = (res = Vector{T}(undef, N_match); shooting_constraints(res, p, nothing); res)
 
-matching = shooting_constraints(zeros(Corleone.get_number_of_shooting_constraints(mslayer, msps, msst)), msp, nothing)
+trajectory, _ = mslayer(nothing, msp, msst)
+matching = Corleone.shooting_constraints!(zeros(N_match), trajectory)
+blockIdx_CRL = Corleone.get_block_structure(mslayer)
+
+# Each matching uses variables from the two adjacent shooting intervals.
+prototype = let
+    rows, cols = Int[], Int[]
+    row = 0
+    for kind in (:u0, :p, :controls), stage in 2:length(trajectory.shooting)
+        stage_columns = (blockIdx_CRL[stage - 1] + 1):blockIdx_CRL[stage + 1]
+        for _ in trajectory.shooting[stage][kind]
+            row += 1
+            append!(rows, fill(row, length(stage_columns)))
+            append!(cols, stage_columns)
+        end
+    end
+    spzeros(Float64, rows, cols, N_match, length(msp))
+end
 
 optfun = OptimizationFunction(
-    msloss, AutoForwardDiff(), cons = shooting_constraints
+    msloss, AutoForwardDiff(); cons = shooting_constraints, cons_jac_prototype = prototype
 )
 
 optprob = OptimizationProblem(
     optfun, collect(msp), lb = collect(ms_lb), ub = collect(ms_ub), lcons = zero(matching), ucons = zero(matching)
 )
-
-
-blockIdx_CRL = Corleone.get_block_structure(mslayer)
 
 using BlockSQP2
 using BlockSQP2.NLPlayouts: get_layout, hessBlockIndexZeroBased

@@ -9,6 +9,7 @@ using CairoMakie
 using GLMakie
 using Optimization
 using OptimizationMOI
+using SparseArrays
 
 function lotka_dynamics(u, p, t)
     return [
@@ -72,10 +73,27 @@ end
 const N_match::Int64 = Corleone.get_number_of_shooting_constraints(mslayer, msps, msst)
 matching_fun(p::AbstractVector{T}) where {T} = (res = Vector{T}(undef, N_match); shooting_constraints(res, p, nothing); res)
 
-matching = shooting_constraints(zeros(Corleone.get_number_of_shooting_constraints(mslayer, msps, msst)), msp, nothing)
+trajectory, _ = mslayer(nothing, msp, msst)
+matching = Corleone.shooting_constraints!(zeros(N_match), trajectory)
+blocks = Corleone.get_block_structure(mslayer)
+
+# Each matching uses variables from the two adjacent shooting intervals.
+prototype = let
+    rows, cols = Int[], Int[]
+    row = 0
+    for kind in (:u0, :p, :controls), stage in 2:length(trajectory.shooting)
+        stage_columns = (blocks[stage - 1] + 1):blocks[stage + 1]
+        for _ in trajectory.shooting[stage][kind]
+            row += 1
+            append!(rows, fill(row, length(stage_columns)))
+            append!(cols, stage_columns)
+        end
+    end
+    spzeros(Float64, rows, cols, N_match, length(msp))
+end
 
 optfun = OptimizationFunction(
-    msloss, AutoForwardDiff(), cons = shooting_constraints
+    msloss, AutoForwardDiff(); cons = shooting_constraints, cons_jac_prototype = prototype
 )
 
 optprob = OptimizationProblem(
@@ -89,8 +107,6 @@ uopt = solve(
     hessian_approximation = "limited-memory",
     max_iter = 300
 )
-
-blocks = Corleone.get_block_structure(mslayer)
 
 using BlockSQP2
 opt_BSQP_sparse = BlockSQP2.sparse_options()

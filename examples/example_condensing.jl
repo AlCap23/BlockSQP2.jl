@@ -139,7 +139,7 @@ QPALM.setup!(model, Q=conDENSEd_hess, q=condensed_h, A=A_2,
 condensed_results = QPALM.solve!(model)
 
 xi_cond = condensed_results.x
-lam_cond = -condensed_results.y  #QPALM define Lagrangian as f + lamT * g, while blockSQP2 defines it as f - lamT * g  --> need to change sign of multipliers
+lam_cond = -condensed_results.y  #QPALM defines Lagrangian as f + lamT * g, while blockSQP2 defines it as f - lamT * g  --> need to change sign of multipliers
 
 print("\nPrimal solution of uncondensed QP:\n")
 display(xi)

@@ -12,6 +12,7 @@ using SafeTestsets
         using Optimization
         using Test
         using ForwardDiff
+        using SparseArrays
         using OptimizationMOI, Ipopt
         using Symbolics
         rosenbrock(x, p) = (p[1] - x[1])^2 + p[2] * (x[2] - x[1]^2)^2
@@ -19,7 +20,8 @@ using SafeTestsets
         _p = [1.0, 1.0]
 
         cons(res, x, p) = (res .= [x[1]^2 + x[2]^2, x[1] * x[2]])
-        optprob_wcons = OptimizationFunction(rosenbrock, Optimization.AutoForwardDiff(), cons = cons)
+        optprob_wcons = OptimizationFunction(rosenbrock, Optimization.AutoForwardDiff();
+            cons = cons, cons_jac_prototype = sparse(ones(2, 2)))
         prob_wcons = OptimizationProblem(optprob_wcons, x0, _p, lcons = [-Inf, -1.0], ucons = [0.8, 2.0])
         sol_bsqp_wcons = solve(prob_wcons, BlockSQP2.Optimizer())
         sol_ipopt_wcons = solve(prob_wcons, Ipopt.Optimizer())
@@ -75,13 +77,21 @@ using SafeTestsets
         using Optimization
         using Test
         using ForwardDiff
+        using SparseArrays
         using OptimizationMOI, Ipopt
         _f(x,p) = x[1]^2 - 0.5*x[2]^2
         _g(res, x,p) = res .=  [x[1] - x[2]]
 
-        optprob_wcons = OptimizationFunction(_f, Optimization.AutoForwardDiff(), cons = _g)
+        x0 = [10.0, 10.0]
+        bounds = (; lcons = [0.0], ucons = [0.0])
+        no_prototype = OptimizationFunction(_f, Optimization.AutoForwardDiff(); cons = _g)
+        prob_no_prototype = OptimizationProblem(no_prototype, x0, Float64[]; bounds...)
+        @test_throws ArgumentError solve(prob_no_prototype, BlockSQP2.Optimizer())
 
-        prob = OptimizationProblem(optprob_wcons, [10.0, 10.0], Float64[], lcons = [0.0], ucons = [0.0])
+        prototype = spzeros(Float64, [1, 1], [1, 2], 1, 2)
+        optprob_wcons = OptimizationFunction(_f, Optimization.AutoForwardDiff();
+            cons = _g, cons_jac_prototype = prototype)
+        prob = OptimizationProblem(optprob_wcons, x0, Float64[]; bounds...)
         using Symbolics
         using Optimization.SciMLBase
         
@@ -99,6 +109,7 @@ using SafeTestsets
         using Optimization
         using Test
         using ForwardDiff
+        using SparseArrays
         using OptimizationMOI, Ipopt
         
         lin_ex(x,p) = sum(x)
@@ -107,7 +118,8 @@ using SafeTestsets
         end
         x0 = ones(2)
 
-        optprob_lin = OptimizationFunction(lin_ex, Optimization.AutoForwardDiff(), cons=cons_unit)
+        optprob_lin = OptimizationFunction(lin_ex, Optimization.AutoForwardDiff();
+            cons = cons_unit, cons_jac_prototype = sparse([1.0 1.0]))
         prob_lin = OptimizationProblem(optprob_lin, x0, Float64[], lcons=[1.0], ucons=[1.0])
 
         sol_bsqp = solve(prob_lin, BlockSQP2.Optimizer())

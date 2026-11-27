@@ -58,6 +58,8 @@ export to_NamedTuple,
        tagmap, 
        subBlocks
 
+include("BlockTypes.jl")
+
 
 include("MultipleShootingDF.jl")
 @nlpexport MultipleShootingDF MSfree MSdependent

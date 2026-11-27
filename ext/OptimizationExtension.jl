@@ -31,11 +31,11 @@ function SciMLBase.__init(
     return OptimizationCache(prob, opt; 
         callback = callback, progress = progress, maxiters = maxiters,
         options=options, blockIdx = blockIdx, vblocks = vblocks, layout = layout,
-        condenser = condenser, kwargs...)
+        condenser = condenser, kwargs..., cons_jac_prototype = prob.f.cons_jac_prototype)
 end
 
 function __map_optimizer_args!(cache::OptimizationCache,
-    opt::BlockSQP2.Options;
+    opts::BlockSQP2.Options;
     callback = nothing,
     maxiters::Union{Number, Nothing} = nothing,
     maxtime::Union{Number, Nothing} = nothing,
@@ -45,24 +45,24 @@ function __map_optimizer_args!(cache::OptimizationCache,
 
     for j in kwargs
         if j.first in fieldnames(BlockSQP2.Options)
-            setproperty!(opt, j.first, j.second)
+            setproperty!(opts, j.first, j.second)
         end
     end
 
     if !isnothing(maxiters)
-        opt.maxiters = maxiters
+        opts.maxiters = maxiters
     end
 
     if !isnothing(maxtime)
-        @warn "common maxtime is currently not used by $(opt)"
+        @warn "common maxtime is currently not used by $(opts)"
     end
 
     if !isnothing(reltol)
-        @warn "common reltol is currently not used by $(opt)"
+        @warn "common reltol is currently not used by $(opts)"
     end
 
     if !isnothing(abstol)
-        opt.opt_tol = abstol
+        opts.opt_tol = abstol
     end
 
     return nothing
@@ -145,26 +145,31 @@ function SciMLBase.__solve(
         end
     end
     
-    jac_g_row, jac_g_col, jac_row, jac_col = begin
-        # if use_sparse_functions
-        if opts.sparse
-            #Hacky: Calculate constraint Jacobian for perturbed points to find structural nonzero elements
-            u0_pert_1 = [x + 1e-6*rand() for x in cache.u0]
-            u0_pert_2 = [x + 1e-5*rand() for x in cache.u0]
-            u0_pert_3 = [x + 1e-4*rand() for x in cache.u0]
-            J_sparse = sparse(_jac_cons(cache.u0) + _jac_cons(u0_pert_1) + _jac_cons(u0_pert_2) + _jac_cons(u0_pert_3))
-            jac_row, jac_col, jac_val = findnz(J_sparse)
-            J_sparse.rowval .- 1, J_sparse.colptr .- 1, jac_row, jac_col
-        else
-            Cint[], Cint[], nothing, nothing
+    jac_g_row, jac_g_col, jac_g_nz = if !opts.sparse
+        Cint[], Cint[], BlockSQP2.fnothing
+    elseif num_cons == 0
+        Cint[], zeros(Cint, num_x + 1), x -> eltype(x)[]
+    else
+        prototype = cache.solver_args.cons_jac_prototype
+        if !(prototype isa SparseMatrixCSC)
+            throw(ArgumentError("blockSQP2 started in sparse mode, but no cons_jac_prototype provided to the OptimizationProblem/Function."))
         end
+        if size(prototype) != (num_cons, num_x)
+            throw(DimensionMismatch("cons_jac_prototype has size $(size(prototype)), expected $((num_cons, num_x))."))
+        end
+        
+        rows, cols, _ = findnz(prototype)
+        indices = CartesianIndex.(rows, cols)
+        jac_nz = x -> begin
+            J = similar(prototype, eltype(x))
+            fill!(nonzeros(J), zero(eltype(x)))
+            cache.f.cons_j(J, x)
+            return J[indices]
+        end
+        
+        rowvals(prototype) .- 1, SparseArrays.getcolptr(prototype) .- 1, jac_nz
     end
-    
-    sparse_jac(x) = let jac_row = jac_row, jac_col = jac_col
-        _J = _jac_cons(x)
-        return [_J[i,j] for (i,j) in zip(jac_row,jac_col)]
-    end
-    
+
     num_cons = max(1, num_cons)
     _lb = isnothing(cache.lb) ? -Inf * ones(T, num_x) : cache.lb
     _ub = isnothing(cache.ub) ? Inf * ones(T, num_x) : cache.ub
@@ -187,7 +192,7 @@ function SciMLBase.__solve(
                             vblocks = _vblocks,
                             condenser = _condenser,
                             jac_g_row = jac_g_row, jac_g_colind = jac_g_col,
-                            jac_g_nz = opts.sparse ? sparse_jac : BlockSQP2.fnothing
+                            jac_g_nz = jac_g_nz
                             )
     
     meth = BlockSQP2.Solver(sqp_prob, opts, stats)

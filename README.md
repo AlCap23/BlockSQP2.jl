@@ -33,9 +33,11 @@ BlockSQP2.jl can be called either via the [Optimization.jl](https://docs.sciml.a
 ```julia
 using Optimization
 using ForwardDiff
+using SparseArrays
 
-optprob = OptimizationFunction(_f, AutoForwardDiff(), cons = _g)
-prob = OptimizationProblem(optprob, x0, SciMLBase.NullParameters(), lcons = [0.0], ucons = [0.0])
+optprob = OptimizationFunction(_f, AutoForwardDiff(); cons = _g,
+    cons_jac_prototype = sparse([1.0 1.0]))
+prob = OptimizationProblem(optprob, x0; lcons = [0.0], ucons = [0.0])
 
 options = BlockSQP2.Options(opt_tol = 1.0e-12, 
                             feas_tol = 1.0e-12, 

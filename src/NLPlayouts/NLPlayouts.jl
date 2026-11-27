@@ -1,22 +1,94 @@
+"""
+    module NLPlayouts
+
+The idea of this module is to provide a scheme to describe the variable/constraint
+layout of a nonlinear program and assert assumptions on it.
+
+To annotate a section of variables, the BlockDescriptor{BlockType} type is provided,
+which has a tag::Symbol for indexing, may have a parent::BlockDescriptor and
+has a Dict{Symbol, Any} of attributes (field \"attr\"). The Layout type consists
+of a collection of all its BlockDescriptors, a ComponentArrays.Axis mapping them
+to sections of variables/constraints and a permutation, which allows BlockDescriptors
+to describe more general subsets of variables/constraints.
+
+The intended usage is to read structure data out of the internals of a modeling 
+framework (such as Corleone.jl) and expose it through the types of this module.
+
+As nonlinear programs may be structured in various different ways (single-shooting,
+multiple-shooting, multi-stage, tree, ...) and variables/constraint may have all
+kinds of attributes (integer, free, dependent on free variables through matching
+constraints), making it hard to capture all possible cases ahead of time.
+
+Therefore, this module restricts itself to a selection of predefined BlockTypes,
+sanity checks and utilities, without serving as a distinct modeling framework.
+
+Sanity check utilities:
+BlockDescriptor{BlockType}(; kwargs...) should check for attributes that a
+BlockDescriptor of the type should have
+
+assert_Layout(::Type{BlockType}, ::Layout) should assert assumptions about the
+Layout if a certain block type is present (e.g. Hessian blocks covering the full range)
+    
+assert_Layout(::BlockDescriptor{BlockType}, ::Layout) should assert assumptions about
+the BlockDescriptors embedding (e.g. Parameters blocks should have subblocks of BlockType
+Parameter
+)
+
+assert_Layout(::BlockDescriptor{BlockType}, ::NLPlayout) should assert assumptions
+concerning the interplay of the variable layout and the constraint layout.
+(e.g. a dependent Block may expect a Matching to be present in the constraint layout).
+"""
 module NLPlayouts
 using Reexport
 @reexport using ComponentArrays
 using DocStringExtensions
+using EnumX
 
 include("BlockDescriptor.jl")
 export BlockDescriptor, blocktypeof
 
 
+TupleBD = Tuple{BlockDescriptor, Union{AbstractVector, Integer}}
+export TupleBD
+
+include("Layout.jl")
+export Layout, NLPlayout, tagmap, assert_Layout
+
+include("LayoutUtils.jl")
+export to_NamedTuple,
+       to_ComponentArray,
+       to_Vector,
+       to_UR, 
+       axlength,
+       to_Axis,
+       blockDescriptors,  
+       subkeys, 
+       sublength,
+       subrange, 
+       simple_blocks,
+       has_parent, 
+       has_parent_type, 
+       has_parent_subtype,
+       blocks_of_type,
+       sort_blocks!,
+       subblocks
+
+include("BlockTypes.jl")
+
+export hessBlockSizes, 
+       hessBlockIndexZeroBased, 
+       hessBlockIndexOneBased
+
 """Export the given names with a prefix, 
 e.g. > @prefixexport pref SomeType
      becomes
-     > prefSomeType = SomeType
+     > const prefSomeType = SomeType
      > export prefSomeType
 """
 macro prefixexport(_prefix, args...)
     ret_exprs = Expr[]
     for arg in args
-        push!(ret_exprs, Expr(:(=), Symbol("$(_prefix)$(arg)"), Symbol("$(arg)")))
+        push!(ret_exprs, Expr(:const, Expr(:(=), Symbol("$(_prefix)$(arg)"), Symbol("$(arg)"))))
         push!(ret_exprs, Expr(:export, Symbol("$(_prefix)$(arg)")))
     end
     return esc(Expr(:block, ret_exprs...))
@@ -26,43 +98,24 @@ macro nlpexport(args...)
     return esc(:(@prefixexport(nlp, $(args...))))
 end
 
-@nlpexport Block Variables Constraints Hess Matching Matchings
-
-#Note: The AbstractVector is expected to be an AbstractVector{TupleBD{S}} or AbstractUnitRange
-TupleBD = Tuple{BlockDescriptor, Union{AbstractVector, Integer}}
-# TupleBD = Tuple{BlockDescriptor, T} where T <: Union{AbstractVector, Integer, Union{AbstractVector, Integer}}
-export TupleBD
-
-include("NLPlayout.jl")
-export NLPlayout, tagmap
-
-include("LayoutUtils.jl")
-export to_NamedTuple, 
-       to_ComponentArray, 
-       to_UR, 
-       to_Axis, 
-       axlength, 
-       axsubkeys, 
-       axsublength,
-       axsubrange, 
-       simple_vBlocks, 
-       simple_cBlocks, 
-       has_parent, 
-       has_parent_type, 
-       has_parent_subtype,
-       hessBlocks, 
-       hessBlockSizes, 
-       hessBlockIndexZeroBased, 
-       hessBlockIndexOneBased,
-       blockDescriptors, 
-       tagmap, 
-       subBlocks
-
-include("BlockTypes.jl")
+@nlpexport( Block,
+            Variables,
+            Constraints,
+            Hess,
+            Matching,
+            Matchings,
+            State,
+            States,
+            Control,
+            Controls,
+            Parameter,
+            Parameters,
+            ShootingCollections
+            )
 
 
-include("MultipleShootingDF.jl")
-@nlpexport MultipleShootingDF MSfree MSdependent
+include("ShootingStages.jl")
+@nlpexport ShootingStages Free Dependent
 
 """
     Extract structure information from objects of a modeling framework, 

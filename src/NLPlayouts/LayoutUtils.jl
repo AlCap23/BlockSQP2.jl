@@ -100,32 +100,22 @@ function Base.view(collection::ComponentArray, @nospecialize(ind::BlockDescripto
 end
 
 
-function axsubkeys(ax::AbstractAxis, @nospecialize(ind::BlockDescriptor))
-    return ax[ind].ax |> keys |> collect
+function subkeys(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
+    return ax[blk].ax |> keys |> collect
 end
-
-function axsubrange(ax::AbstractAxis, @nospecialize(ind::BlockDescriptor))
-    return !isnothing(ind.parent) ? axsubrange(ax, ind.parent)[ax[ind].idx] : ax[ind].idx
+function subrange(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
+    return !isnothing(blk.parent) ? subrange(blk.parent, ax)[ax[blk].idx] : ax[blk].idx
 end
-
-function axsublength(ax::AbstractAxis, @nospecialize(blk::BlockDescriptor))
-    return length(axsubrange(ax, blk))
+function sublength(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
+    return length(ax[blk].idx)
 end
+subkeys(@nospecialize(blk::BlockDescriptor), layout::Layout) = subkeys(blk, layout.ax)
+subrange(@nospecialize(blk::BlockDescriptor), layout::Layout) = subrange(blk, layout.ax)
+sublength(@nospecialize(blk::BlockDescriptor), layout::Layout) = sublength(blk, layout.ax)
 
-# function simple_blocks(blocks::BLKS, layout::NLPlayout{VB,VL,CB,CL}) where {BLKS, VB, VL <: ComponentArrays.Axis, CB, CL}
-#     blocks |> Base.Fix1(filter, x-> (typeof(layout.vLayout[x].ax) <: Shaped1DAxis)) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.vLayout, x)))))
-# end
-
-"""Extract \"simple\" variable blocks, i.e. blocks that have no subblocks"""
-function simple_vBlocks(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-    return layout.vBlocks |> Base.Fix1(filter, x-> (typeof(layout.vLayout[x].ax) <: Shaped1DAxis)) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.vLayout, x)))))
-    # return simple_blocks(layout.vBlocks, layout)
-end
-
-"""Extract \"simple\" constraint blocks, i.e. blocks that have no subblocks"""
-function simple_cBlocks(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL, CB, CL <: ComponentArrays.Axis}
-    return layout.cBlocks |> Base.Fix1(filter, x-> (typeof(layout.cLayout[x].ax) <: Shaped1DAxis)) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.cLayout, x)))))
-    # return simple_blocks(layout.vBlocks, layout)
+"""Extract blocks that have no subblocks"""
+function simple_blocks(layout::Layout)
+    layout.blocks |> Base.Fix{1}(filter, x -> (typeof(layout.ax[x].ax) <: Shaped1DAxis)) |> collect |> (arr -> sort(arr, by = (blk -> first(subrange(blk, layout.ax)))))
 end
 
 
@@ -149,31 +139,14 @@ function blocks_of_type(::Type{T}, layout::Layout) where T <: Block
     return layout.blocks |> Base.Fix{1}(filter, blk -> blocktypeof(blk) <: T) |> collect
 end
 
-function sort!(arr::AbstractVector{T}, layout::Layout) where T <: Block
-    return sort!(arr, by = (x -> first(axsubrange(layout.ax, x))))
+function sort_blocks!(arr::AbstractVector{T}, layout::Layout) where T <: BlockDescriptor
+    return sort!(arr, by = (blk -> first(subrange(blk, layout))))
 end
 
-# function hessBlocks(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-#     return layout.vBlocks |> Base.Fix1(filter, x -> blocktypeof(x) <: Hess) |> collect |> (arr -> sort(arr, by = (x -> first(axsubrange(layout.vLayout, x)))))
-# end
-
-# function hessBlockSizes(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-#     hBlocks = hessBlocks(layout)
-#     length(hBlocks) == 0 && return [axlength(layout.vLayout)]
-#     return hBlocks .|> Base.Fix1(axsublength, layout.vLayout)
-# end
-
-# function hessBlockIndexZeroBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-#     return cumsum(Int64[0, hessBlockSizes(layout)...])
-# end
-
-# function hessBlockIndexOneBased(layout::NLPlayout{VB,VL,CB,CL}) where {VB, VL <: ComponentArrays.Axis, CB, CL}
-#     return cumsum(Int64[1, hessBlockSizes(layout)...])
-# end
 
 function subblocks(@nospecialize(blk::BlockDescriptor), layout::Layout)
     let __MP = tagmap(layout)
-        blk in layout.blocks && return axsubkeys(layout.vLayout, blk) .|> x->__MP[x]
+        blk in layout.blocks && return subkeys(blk, layout) .|> tag ->__MP[tag]
     end
     error("Block is not part of the given Layout")
 end

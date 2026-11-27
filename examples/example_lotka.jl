@@ -81,10 +81,10 @@ states = BlockDescriptor[]
 controls = BlockDescriptor[]
 
 matchings = BlockDescriptor{nlpMatchings}(tag = :matchings)
-MSsys = BlockDescriptor{nlpMultipleShootingDF}(matchings = matchings, tag = :MSsys)
+MSsys = BlockDescriptor{nlpShootingStages}(matchings = matchings, tag = :MSsys)
 
 h0 = BlockDescriptor{nlpHess}(parent = MSsys, tag = :h₀)
-u0 = BlockDescriptor{nlpMSfree}(parent = h0, tag = :u₀)
+u0 = BlockDescriptor{nlpFree}(parent = h0, tag = :u₀)
 
 push!(vPreLayout, (h0, [(u0, nu)]))
 push!(controls, u0)
@@ -96,8 +96,8 @@ hk, uk, ck = h0, u0, c1
 xk = BlockDescriptor()
 for i = 1:(N-1)
     global hk = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(i)))
-    global xk = BlockDescriptor{nlpMSdependent}(parent = hk, matching = ck, tag = Symbol(:x, _subscript(i)))
-    global uk = BlockDescriptor{nlpMSfree}(parent = hk, tag = Symbol(:u, _subscript(i)))
+    global xk = BlockDescriptor{nlpDependent}(parent = hk, matching = ck, tag = Symbol(:x, _subscript(i)))
+    global uk = BlockDescriptor{nlpFree}(parent = hk, tag = Symbol(:u, _subscript(i)))
     
     push!(vPreLayout, (hk, [(xk, nx), (uk, nu)]))
     
@@ -109,24 +109,25 @@ for i = 1:(N-1)
 end
 
 hN = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(N)))
-xN = BlockDescriptor{nlpMSdependent}(parent = hN, matching = ck, tag = Symbol(:x, _subscript(N)))
-# uN = BlockDescriptor{nlpMSfree}(parent = hN, tag = Symbol(:u, _subscript(N)))
-push!(vPreLayout, (hN, [(xN, nx)]))#, (uN, 0)]))
+xN = BlockDescriptor{nlpDependent}(parent = hN, matching = ck, tag = Symbol(:x, _subscript(N)))
+
+push!(vPreLayout, (hN, [(xN, nx)]))
 push!(states, xN)
 
 vPreLayout = [(MSsys, vPreLayout)]
 cPreLayout = [(matchings, cPreLayout)]
 
-vLayout = to_Axis(vPreLayout)
-cLayout = to_Axis(cPreLayout)
+vAxis = to_Axis(vPreLayout)
+cAxis = to_Axis(cPreLayout)
 vBlocks = blockDescriptors(vPreLayout)
 cBlocks = blockDescriptors(cPreLayout)
 
-layout = NLPlayout((vBlocks...,), vLayout, (cBlocks...,), cLayout)
-nVar = axlength(vLayout)
+layout = NLPlayout(Layout(vBlocks, vAxis), Layout(cBlocks, cAxis))
+
+nVar = axlength(vAxis)
 lotka_MS(x,u) = ODEsol_multi(lotka_rhs, lotka_quad, x, u, lotka_params[:t1] - lotka_params[:t0], 2)
-stateidx = splat(vcat)(states .|> st->collect(axsubrange(vLayout, st)))
-controlidx = splat(vcat)(controls .|> ctrl->collect(axsubrange(vLayout, ctrl)))
+stateidx = splat(vcat)(states .|> st -> collect(subrange(st, vAxis)))
+controlidx = splat(vcat)(controls .|> ctrl -> collect(subrange(ctrl, vAxis)))
 
 
 function objective(arg_x)
@@ -152,11 +153,10 @@ function shooting_constraints(arg_x)
 end
 
 x_init = lotka_vparams[:x_init]
-x_start = ComponentArray(zeros(axlength(vLayout)), vLayout)
-# u_start = zeros(1,N)
+x_start = ComponentArray(zeros(axlength(vAxis)), vAxis)
 
-lb_var = ComponentArray(repeat([0.], axlength(vLayout)), vLayout)
-ub_var = ComponentArray(repeat([Inf], axlength(vLayout)), vLayout)
+lb_var = ComponentArray(repeat([0.], axlength(vAxis)), vAxis)
+ub_var = ComponentArray(repeat([Inf], axlength(vAxis)), vAxis)
 for state in states
     view(x_start, state)[:] = x_init
 end
@@ -164,7 +164,7 @@ for control in controls
     view(ub_var, control)[:] .= 1
 end
 
-lb_con, ub_con = zeros(axlength(cLayout)), zeros(axlength(cLayout))
+lb_con, ub_con = zeros(axlength(cAxis)), zeros(axlength(cAxis))
 
 
 using ForwardDiff
@@ -218,28 +218,28 @@ jac_gNZ(x) = jacobian(g, sparse_forward_backend, x).nzval
 
 
 function primitive_get_vsystem(arg_layout::NLPlayout)
-    blockDs = simple_vBlocks(arg_layout)
+    blockDs = simple_blocks(arg_layout.vLayout)
     
     blockDfree = filter(blockDs) do blockD
-        blocktypeof(blockD) == nlpMSfree
+        blocktypeof(blockD) == nlpFree
     end
     
     blockDdep = filter(blockDs) do blockD
-        blocktypeof(blockD) == nlpMSdependent
+        blocktypeof(blockD) == nlpDependent
     end
     
-    nfree = axsublength(arg_layout.vLayout, blockDfree[1])
-    ndep = axsublength(arg_layout.vLayout, blockDdep[1])
+    nfree = sublength(blockDfree[1], arg_layout.vLayout)
+    ndep = sublength(blockDdep[1], arg_layout.vLayout)
     
-    @assert all((blockDfree .|> Base.Fix1(axsublength, arg_layout.vLayout)) .== nfree)
-    @assert all((blockDdep .|> Base.Fix1(axsublength, arg_layout.vLayout)) .== ndep)
+    @assert all((blockDfree .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== nfree)
+    @assert all((blockDdep .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== ndep)
     
     vgroup_ind = [Int64[] for _ in 1:(ndep + nfree)]
     vgroup_types = append!(repeat(["state"], ndep), repeat(["control"], nfree))
     
     ind = 0
     for blockD in blockDs
-        if blocktypeof(blockD) == nlpMSfree
+        if blocktypeof(blockD) == nlpFree
             for i in 1:nfree
                 append!(vgroup_ind[ndep + i], ind + i)
             end
@@ -270,7 +270,7 @@ print("BlockSQP2 allows passing sparse Jacobians, so it will have a runtime adva
 prob = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(axlength(vLayout) + axlength(cLayout));
+    collect(x_start), zeros(axlength(vAxis) + axlength(cAxis));
     blockIdx = hessBlockIndexZeroBased(layout), jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.create_vblocks(layout), condenser = condenser, vgroup_types = vgroup_types, vgroup_ind = vgroup_ind
 )
@@ -292,7 +292,7 @@ finish!(meth)
 
 BlockSQP2.get_primal_solution(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
-x_opt = ComponentArray(x_opt, layout.vLayout)
+x_opt = ComponentArray(x_opt, layout.vLayout.ax)
 
 @info "Plotting solution ..."
 

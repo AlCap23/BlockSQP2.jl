@@ -18,18 +18,11 @@ abstract type Btype{T <: Block} <: Block end
 struct BlockDescriptor{T <: Block} <: AbstractBlockDescriptor
     tag::Symbol
     parent::Union{BlockDescriptor, Nothing}
-    attr::Base.ImmutableDict{DataType, Any}
+    attr::Dict{Symbol, Any}
     
-    function BlockDescriptor{arg_bT}(; tag = gensym(), parent = nothing, attr = Base.ImmutableDict{DataType, Any}(), kwargs...) where arg_bT <: Btype{arg_T} where arg_T
-        for kwarg in kwargs
-            attr = Base.ImmutableDict{DataType, Any}(attr, kwarg)
-        end
-        new{arg_T}(tag, parent, attr)
+    function BlockDescriptor{arg_bT}(; tag = gensym(), parent = nothing, kwargs...) where arg_bT <: Btype{arg_T} where arg_T
+        new{arg_T}(tag, parent, Dict{Symbol, Any}(kwargs))
     end
-end
-
-function set_attr(B::BlockDescriptor, key::DataType, val::Any)
-    return BlockDescriptor(tag = B.tag, parent = B.parent, attr = Base.ImmutableDict(B.attr, key => val))
 end
 
 
@@ -38,16 +31,14 @@ end
     Methods for specific block types should provide sanity checks for the
     flags and attributes of the BlockDescriptor.
 """
-function BlockDescriptor{arg_T}(args...; kwargs...) where arg_T <: Block
-    return BlockDescriptor{Btype{arg_T}}(args...; kwargs...)
+function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: Block
+    return BlockDescriptor{Btype{arg_T}}(; kwargs...)
 end
 
-BlockDescriptor(args...; kwargs...) = BlockDescriptor{Btype{Block}}(args...; kwargs...)
+BlockDescriptor(; kwargs...) = BlockDescriptor{Btype{Block}}(; kwargs...)
 
 
 blocktypeof(::BlockDescriptor{T}) where T = T
-addtag(@nospecialize(blk::BlockDescriptor), _tag::Symbol) = (blk.tags = (blk.tags...,_tag);)
-
 
 _tags(arg::AbstractVector{Tuple{B, T}}) where {B <: AbstractBlockDescriptor, T} = arg .|> first .|> Base.Fix{2}(getfield, :tag)
 

@@ -34,7 +34,7 @@ function NLPlayouts.get_preLayouts(shooting::MultipleShootingLayer,
     #Control matching are not supported yet as they may be partial
     cMatchingsB = BlockDescriptor{nlpConstraints}(tag = Symbol(name, "_controlMatchings"))
     
-    shootingSystemB = BlockDescriptor{nlpMultipleShootingDF}(tag = name, matchings = sMatchingsB)    
+    shootingSystemB = BlockDescriptor{nlpShootingStages}(tag = name, matchings = sMatchingsB)    
     hessL = TupleBD[]
     
     traj, st = shooting(nothing, ps, st)
@@ -44,7 +44,7 @@ function NLPlayouts.get_preLayouts(shooting::MultipleShootingLayer,
     
     #First interval: No dependent section, layout according to indentation
     hessB = BlockDescriptor{nlpHess}(tag = Symbol(name, "_hess_1"), parent = shootingSystemB)
-        freeB = BlockDescriptor{nlpMSfree}(tag = Symbol(name, "_free_1"), parent = hessB)
+        freeB = BlockDescriptor{nlpFree}(tag = Symbol(name, "_free_1"), parent = hessB)
             statesB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_u0_1"), parent = freeB)
             paramB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_p_1"), parent = freeB)
             controlB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_control_1"), parent = freeB)
@@ -70,9 +70,9 @@ function NLPlayouts.get_preLayouts(shooting::MultipleShootingLayer,
         
         #b) Stage-local variables
         hessB = BlockDescriptor{nlpHess}(tag = Symbol(name, "_hess_$(k)"), parent = shootingSystemB)        
-            depB = BlockDescriptor{nlpMSdependent}(tag = Symbol(name, "_dep_$(k)"), parent = hessB, matching = sMatchingB)
+            depB = BlockDescriptor{nlpDependent}(tag = Symbol(name, "_dep_$(k)"), parent = hessB, matching = sMatchingB)
                 statesB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_states_$(k)"), parent = depB)
-            freeB = BlockDescriptor{nlpMSfree}(tag = Symbol(name, "_free_$(k)"), parent = hessB)
+            freeB = BlockDescriptor{nlpFree}(tag = Symbol(name, "_free_$(k)"), parent = hessB)
                 paramB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_param_$(k)"), parent = freeB, matching = pMatchingB)
                 controlB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_control_$(k)"), parent = freeB)
         

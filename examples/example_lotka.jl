@@ -74,8 +74,8 @@ const nu = 1
 const nq = 1
 _subscript(i::Integer) = (i |> digits |> reverse .|> dgt->Char(0x2080+dgt)) |> join
 
-vPreLayout = TupleBD[]
-cPreLayout = TupleBD[]
+vPreLayout = PreTupleBD[]
+cPreLayout = PreTupleBD[]
 
 states = BlockDescriptor[]
 controls = BlockDescriptor[]
@@ -114,15 +114,17 @@ xN = BlockDescriptor{nlpDependent}(parent = hN, matching = ck, tag = Symbol(:x, 
 push!(vPreLayout, (hN, [(xN, nx)]))
 push!(states, xN)
 
-vPreLayout = [(MSsys, vPreLayout)]
-cPreLayout = [(matchings, cPreLayout)]
+
+vPreLayout = to_UR([(MSsys, vPreLayout)])
+cPreLayout = to_UR([(matchings, cPreLayout)])
 
 vAxis = to_Axis(vPreLayout)
 cAxis = to_Axis(cPreLayout)
-vBlocks = blockDescriptors(vPreLayout)
-cBlocks = blockDescriptors(cPreLayout)
+vBlocks = get_blockDescriptors(vPreLayout)
+cBlocks = get_blockDescriptors(cPreLayout)
 
-layout = NLPlayout(Layout(vBlocks, vAxis), Layout(cBlocks, cAxis))
+layout = NLPlayout(Layout(vPreLayout), Layout(cPreLayout))
+
 
 nVar = axlength(vAxis)
 lotka_MS(x,u) = ODEsol_multi(lotka_rhs, lotka_quad, x, u, lotka_params[:t1] - lotka_params[:t0], 2)
@@ -185,6 +187,14 @@ sparse_forward_backend = AutoSparse(
     coloring_algorithm = GreedyColoringAlgorithm()
 )
 
+x_start_vec = collect(x_start)
+jac_g_prep = prepare_jacobian(g, sparse_forward_backend, x_start_vec)
+jac_g0 = jacobian(g, jac_g_prep, sparse_forward_backend, x_start_vec)
+
+ROW = jac_g0.rowval .-1
+COLIND = jac_g0.colptr .-1
+jac_gNZ(x) = jacobian(g, jac_g_prep, sparse_forward_backend, x).nzval
+
 
 using Optimization
 using Optimization.SciMLBase
@@ -193,15 +203,16 @@ using Ipopt
 
 Opt_objective(u, ::Any) = objective(u)
 Opt_cons(res, u, ::Any) = (res[:] .= shooting_constraints(u))
+Opt_cons_j(J, u, ::Any) = jacobian!(g, J, jac_g_prep, sparse_forward_backend, u)
 
 Opt_f = OptimizationFunction(
-    Opt_objective, AutoForwardDiff(); cons = Opt_cons
+    Opt_objective, AutoForwardDiff(); cons = Opt_cons, cons_j = Opt_cons_j,
+    cons_jac_prototype = jac_g0
 )
 Opt_prob = OptimizationProblem(
-    Opt_f, collect(x_start), SciMLBase.NullParameters(); lb = collect(lb_var), ub = collect(ub_var), lcons = lb_con, ucons = ub_con
+    Opt_f, x_start_vec, SciMLBase.NullParameters(); lb = collect(lb_var), ub = collect(ub_var), lcons = lb_con, ucons = ub_con
 )
 
-print("Note: We are using dense Jacobians for Ipopt, so the runtime comparison will be off.\n")
 Ipoptsol = solve(Opt_prob, Ipopt.Optimizer(),
      tol = 1e-5,
      constr_viol_tol = 1e-5,
@@ -209,12 +220,6 @@ Ipoptsol = solve(Opt_prob, Ipopt.Optimizer(),
      max_iter = 300, # 165
 )
 
-
-jac_g0 = jacobian(g, sparse_forward_backend, x_start)
-ROW = jac_g0.rowval .-1
-COLIND = jac_g0.colptr .-1
-
-jac_gNZ(x) = jacobian(g, sparse_forward_backend, x).nzval
 
 
 function primitive_get_vsystem(arg_layout::NLPlayout)
@@ -259,14 +264,11 @@ end
 condenser = BlockSQP2.PartialCondenser(layout, 4)
 
 vgroup_types, vgroup_ind = primitive_get_vsystem(layout)
-print(vgroup_ind)
 vgroup_ind .|> v -> v .-= 1
-print(vgroup_types, vgroup_ind)
 
 vblocks = BlockSQP2.create_vblocks(layout)
 
-print("BlockSQP2 allows passing sparse Jacobians, so it will have a runtime advantage.\n")
-# alternative: prob = BlockSQPProblem(...)
+# alternative: prob = BlockSQP2Problem(...)
 prob = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
@@ -280,7 +282,7 @@ opts.automatic_scaling = true
 opts.max_conv_QPs = 4
 opts.conv_strategy = "reduced_regularization"
 
-opts.print_level = 2
+opts.print_level = 1
 opts.print_colored = true
 stats = BlockSQP2.Stats("./")
 

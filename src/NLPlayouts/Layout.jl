@@ -6,33 +6,6 @@ e.g. Hessian block structure, dependency structure, etc.
 # Fields
 $(FIELDS)
 """
-# struct NLPlayout{VB, VL <: ComponentArrays.AbstractAxis, CB, CL <: ComponentArrays.AbstractAxis}
-#     "Collection of BlockDescriptor{Variables} describing blocks of variables"
-#     vBlocks::VB
-#     "A mapping of the BlockDescriptors to sections of the variables"
-#     vLayout::VL
-#     # "The permutation required to sort variables/constraints according to the above layout"
-#     # permutation::P where {P <: AbstractVector}
-    
-#     "Collection of all BlockDescriptor{Constraints} describing blocks of constraints"
-#     cBlocks::CB
-#     "See vLayout"
-#     cLayout::CL
-    
-#     function NLPlayout(vB::VB, vL::VL, cB::CB, cL::CL) where {VB, VL <: ComponentArrays.AbstractAxis, CB, CL <: ComponentArrays.AbstractAxis}
-#         layout = new{VB, VL, CB, CL}(vB, vL, cB, cL)
-#         for vBlock in layout.vBlocks
-#             assert_Layout(vBlock, layout)
-#         end
-        
-#         #If Hess-blocks are present, they must cover the full range exactly.
-#         hBlocks = hessBlocks(layout)
-#         hlength = sum(hBlocks .|> Base.Fix1(axsubrange, layout.vLayout) .|> length)
-#         @assert hlength in (0, axlength(layout.vLayout))
-        
-#         return layout
-#     end
-# end
 
 @enumx Ordering begin
     unknown
@@ -41,9 +14,9 @@ $(FIELDS)
 end
 
 abstract type AbstractLayout end
-mutable struct Layout{B, A <: ComponentArrays.AbstractAxis} <: AbstractLayout
+mutable struct Layout{B} <: AbstractLayout
     blocks::B
-    ax::A
+    ax::ComponentArrays.AbstractAxis
     permutation::AbstractVector
     ordering::Ordering.T
     
@@ -52,8 +25,11 @@ mutable struct Layout{B, A <: ComponentArrays.AbstractAxis} <: AbstractLayout
             permutation = UnitRange{Int64}(1, axlength(ax))
         else
             @assert isperm(permutation)
+            if permutation == UnitRange{Int64}(1, axlength(ax))
+                permutation = UnitRange{Int64}(1, axlength(ax))
+            end
         end
-        layout = new{typeof(blocks), typeof(ax)}(blocks, ax, permutation, ordering)
+        layout = new{typeof(blocks)}(blocks, ax, permutation, ordering)
         
         #All blocks should either be variable blocks or constraint blocks
         btypes = blocks .|> blocktypeof |> collect |> unique!
@@ -66,14 +42,15 @@ mutable struct Layout{B, A <: ComponentArrays.AbstractAxis} <: AbstractLayout
     end
 end
 
-function Layout(prelayout::AbstractVector{TupleBD}; permutation::Union{AbstractVector{T}, Nothing} = nothing, ordering::Ordering.T = Ordering.unknown) where {T <: Integer}
-    ax = to_Axis(prelayout)
-    return Layout(get_BlockDescriptors(prelayout), to_Axis(prelayout), permutation, ordering = ordering)
+function Layout(layoutVec::LayoutVec; ordering::Ordering.T = Ordering.unknown)
+    return Layout(get_blockDescriptors(layoutVec), to_Axis(layoutVec), permutation = to_Vector(layoutVec), ordering = ordering)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", layout::Layout)
-    print(io, "Layout with blocks ", blocks, ", permutation ", permutation, ", ordering ", ordering)
+    tags = [blk.tag for blk in layout.blocks]
+    print(io, "Layout with blocks tagged ", tags, "\npermutation ", layout.permutation, "\nordering ", layout.ordering)
 end
+Base.show(io::IO, layout::Layout) = Base.show(io, MIME"text/plain"(), layout)
 
 
 struct NLPlayout <: AbstractLayout
@@ -86,6 +63,15 @@ struct NLPlayout <: AbstractLayout
         return layout
     end
 end
+
+function Base.show(io::IO, M::MIME"text/plain", layout::NLPlayout)
+    print(io, "NLPlayout(vLayout = ")
+    Base.show(io, M, layout.vLayout)
+    print(io, ",\ncLayout = ")
+    Base.show(io, M, layout.cLayout)
+    print(")")
+end
+Base.show(io::IO, layout::NLPlayout) = Base.show(io, MIME"text/plain"(), layout)
 
 # function NLPlayout(vblocks::VB, vax::VA, vperm::VP, cblocks::CB, cax::CA, cperm::CP; var_ordering = Orderings.unknown, con_ordering = Orderings.unknown) where {VB, VA <: ComponentArrays.AbstractAxis, VP <: AbstractVector, CB, CA <: ComponentArrays.AbstractAxis, CP <: AbstractVector}
 #     vLayout = Layout(vblocks, vax, vperm; ordering = var_ordering)
@@ -129,10 +115,26 @@ function assert_Layout(::BlockDescriptor{B}, ::NLPlayout) where B <: Block end
 
 tagmap(layout::Layout) = Dict((BD.tag => BD) for BD in layout.blocks)
 
-function Base.show(io::IO, ::MIME"text/plain", layout::NLPlayout)
-    vtags = [blk.tag for blk in layout.vBlocks]
-    ctags = [blk.tag for blk in layout.cBlocks]
-    print(io, "NLPlayout with vBlocks ", vtags, " and ctags ", ctags)
+subkeys(@nospecialize(blk::BlockDescriptor), layout::Layout) = subkeys(blk, layout.ax)
+subrange(@nospecialize(blk::BlockDescriptor), layout::Layout) = subrange(blk, layout.ax)
+sublength(@nospecialize(blk::BlockDescriptor), layout::Layout) = sublength(blk, layout.ax)
+
+function blocks_of_type(::Type{T}, layout::Layout) where T <: Block
+    return layout.blocks |> Base.Fix{1}(filter, blk -> blocktypeof(blk) <: T) |> collect
 end
 
-Base.show(io::IO, layout::NLPlayout) = Base.show(io, MIME"text/plain"(), B)
+function sort_blocks!(arr::AbstractVector{T}, layout::Layout) where T <: BlockDescriptor
+    return sort!(arr, by = (blk -> first(subrange(blk, layout))))
+end
+
+"""Extract blocks that have no subblocks"""
+function simple_blocks(layout::Layout)
+    layout.blocks |> Base.Fix{1}(filter, x -> (typeof(layout.ax[x].ax) <: Shaped1DAxis)) |> collect |> Base.Fix{2}(sort_blocks!, layout) #|> (arr -> sort(arr, by = (blk -> first(subrange(blk, layout.ax)))))
+end
+
+function subblocks(@nospecialize(blk::BlockDescriptor), layout::Layout)
+    let __MP = tagmap(layout)
+        blk in layout.blocks && return subkeys(blk, layout) .|> tag ->__MP[tag]
+    end
+    error("Block is not part of the given Layout")
+end

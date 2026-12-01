@@ -48,29 +48,37 @@ include("BlockDescriptor.jl")
 export BlockDescriptor, blocktypeof
 
 
-TupleBD = Tuple{BlockDescriptor, Union{AbstractVector, Integer}}
-export TupleBD
+PreTupleBD = Tuple{B, T} where {B <: AbstractBlockDescriptor, T <: Union{AbstractVector, Integer}}
+PreLayoutVec = AbstractVector{Tuple{B, T}} where {B <: AbstractBlockDescriptor, T <: Union{AbstractVector, Integer}}
 
-include("Layout.jl")
-export Layout, NLPlayout, tagmap, assert_Layout
+TupleBD = Tuple{B, V} where {B <: AbstractBlockDescriptor, V <: AbstractVector}
+LayoutVec = AbstractVector{Tuple{B, V}} where {B <: AbstractBlockDescriptor, V <: AbstractVector}
 
-include("LayoutUtils.jl")
+export PreTupleBD, PreLayoutVec, TupleBD, LayoutVec
+
+include("Utils.jl")
 export to_NamedTuple,
        to_ComponentArray,
        to_Vector,
        to_UR, 
        axlength,
        to_Axis,
-       blockDescriptors,  
-       subkeys, 
+       get_blockDescriptors,
+       subkeys,
        sublength,
-       subrange, 
-       simple_blocks,
-       has_parent, 
-       has_parent_type, 
-       has_parent_subtype,
+       subrange,
+       has_parent,
+       has_parent_type,
+       has_parent_subtype
+       
+include("Layout.jl")
+export Layout, 
+       NLPlayout, 
+       tagmap, 
+       assert_Layout,
        blocks_of_type,
        sort_blocks!,
+       simple_blocks,
        subblocks
 
 include("BlockTypes.jl")
@@ -138,10 +146,9 @@ end
 """
 function get_layout(args...; kwargs...)
     prevLayout, precLayout = get_preLayouts(args...; kwargs...)
-    return NLPlayout((blockDescriptors(prevLayout)...,), 
-                     to_Axis(prevLayout), 
-                     (blockDescriptors(precLayout)...,), 
-                     to_Axis(precLayout))
+    return NLPlayout(Layout((blockDescriptors(prevLayout)...,), to_Axis(prevLayout); permutation = to_Vector(prevLayout)),
+                     Layout((blockDescriptors(precLayout)...,), to_Axis(precLayout); permutation = to_Vector(precLayout))
+                     )
 end
 
 export get_preLayouts, get_layout

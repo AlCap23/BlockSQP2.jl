@@ -74,17 +74,17 @@ const nu = 1
 const nq = 1
 _subscript(i::Integer) = (i |> digits |> reverse .|> dgt->Char(0x2080+dgt)) |> join
 
-vPreLayout = TupleBD[]
-cPreLayout = TupleBD[]
+vPreLayout = PreTupleBD[]
+cPreLayout = PreTupleBD[]
 
 states = BlockDescriptor[]
 controls = BlockDescriptor[]
 
 matchings = BlockDescriptor{nlpMatchings}(tag = :matchings)
-MSsys = BlockDescriptor{nlpMultipleShootingDF}(matchings = matchings, tag = :MSsys)
+MSsys = BlockDescriptor{nlpShootingStages}(matchings = matchings, tag = :MSsys)
 
 h0 = BlockDescriptor{nlpHess}(parent = MSsys, tag = :h₀)
-u0 = BlockDescriptor{nlpMSfree}(parent = h0, tag = :u₀)
+u0 = BlockDescriptor{nlpFree}(parent = h0, tag = :u₀)
 
 push!(vPreLayout, (h0, [(u0, nu)]))
 push!(controls, u0)
@@ -96,8 +96,8 @@ hk, uk, ck = h0, u0, c1
 xk = BlockDescriptor()
 for i = 1:(N-1)
     global hk = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(i)))
-    global xk = BlockDescriptor{nlpMSdependent}(parent = hk, matching = ck, tag = Symbol(:x, _subscript(i)))
-    global uk = BlockDescriptor{nlpMSfree}(parent = hk, tag = Symbol(:u, _subscript(i)))
+    global xk = BlockDescriptor{nlpDependent}(parent = hk, matching = ck, tag = Symbol(:x, _subscript(i)))
+    global uk = BlockDescriptor{nlpFree}(parent = hk, tag = Symbol(:u, _subscript(i)))
     
     push!(vPreLayout, (hk, [(xk, nx), (uk, nu)]))
     
@@ -109,29 +109,29 @@ for i = 1:(N-1)
 end
 
 hN = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(N)))
-xN = BlockDescriptor{nlpMSdependent}(parent = hN, matching = ck, tag = Symbol(:x, _subscript(N)))
-uN = BlockDescriptor{nlpMSfree}(parent = hN, tag = Symbol(:u, _subscript(N)))
+xN = BlockDescriptor{nlpDependent}(parent = hN, matching = ck, tag = Symbol(:x, _subscript(N)))
+uN = BlockDescriptor{nlpFree}(parent = hN, tag = Symbol(:u, _subscript(N)))
 push!(vPreLayout, (hN, [(xN, nx), (uN, 0)]))
 push!(states, xN)
 
-vPreLayout = [(MSsys, vPreLayout)]
-cPreLayout = [(matchings, cPreLayout)]
+vPreLayout = to_UR([(MSsys, vPreLayout)])
+cPreLayout = to_UR([(matchings, cPreLayout)])
 
-vLayout = to_Axis(vPreLayout)
-cLayout = to_Axis(cPreLayout)
-vBlocks = blockDescriptors(vPreLayout)
-cBlocks = blockDescriptors(cPreLayout)
+vAxis = to_Axis(vPreLayout)
+cAxis = to_Axis(cPreLayout)
+vBlocks = get_blockDescriptors(vPreLayout)
+cBlocks = get_blockDescriptors(cPreLayout)
 
-layout = NLPlayout((vBlocks...,), vLayout, (cBlocks...,), cLayout)
-nVar = axlength(vLayout)
-nCon = axlength(cLayout)
+layout = NLPlayout(Layout(vPreLayout), Layout(cPreLayout))
+nVar = axlength(vAxis)
+nCon = axlength(cAxis)
 
 @test nVar == N*(nu + nx)
 @test nCon == N*nx
 
 lotka_MS(x,u) = ODEsol_multi(lotka_rhs, lotka_quad, x, u, lotka_params[:t1] - lotka_params[:t0], 2)
-stateidx = splat(vcat)(states .|> st->collect(axsubrange(vLayout, st)))
-controlidx = splat(vcat)(controls .|> ctrl->collect(axsubrange(vLayout, ctrl)))
+stateidx = splat(vcat)(states .|> st->collect(subrange(st, vAxis)))
+controlidx = splat(vcat)(controls .|> ctrl->collect(subrange(ctrl, vAxis)))
 @test sort(vcat(stateidx, controlidx)) == Base.OneTo(nVar)
 
 function objective(arg_x)
@@ -157,11 +157,11 @@ function shooting_constraints(arg_x)
 end
 
 x_init = lotka_vparams[:x_init]
-x_start = ComponentArray(zeros(nVar), vLayout)
+x_start = ComponentArray(zeros(nVar), vAxis)
 # u_start = zeros(1,N)
 
-lb_var = ComponentArray(repeat([0.], nVar), vLayout)
-ub_var = ComponentArray(repeat([Inf], nVar), vLayout)
+lb_var = ComponentArray(repeat([0.], nVar), vAxis)
+ub_var = ComponentArray(repeat([Inf], nVar), vAxis)
 for state in states
     view(x_start, state)[:] = x_init
 end
@@ -189,6 +189,14 @@ sparse_forward_backend = AutoSparse(
     sparsity_detector = TracerSparsityDetector(),
     coloring_algorithm = GreedyColoringAlgorithm()
 )
+x_start_vec = collect(x_start)
+jac_g_prep = prepare_jacobian(g, sparse_forward_backend, x_start_vec)
+jac_g0 = jacobian(g, jac_g_prep, sparse_forward_backend, x_start_vec)
+
+ROW = jac_g0.rowval .-1
+COLIND = jac_g0.colptr .-1
+jac_gNZ(x) = jacobian(g, jac_g_prep, sparse_forward_backend, x).nzval
+
 
 using Optimization
 using Optimization.SciMLBase
@@ -197,12 +205,14 @@ using Ipopt
 
 Opt_objective(u, ::Any) = objective(u)
 Opt_cons(res, u, ::Any) = (res[:] .= shooting_constraints(u))
+Opt_cons_j(J, u, ::Any) = jacobian!(g, J, jac_g_prep, sparse_forward_backend, u)
 
 Opt_f = OptimizationFunction(
-    Opt_objective, AutoForwardDiff(); cons = Opt_cons
+    Opt_objective, AutoForwardDiff(); cons = Opt_cons, cons_j = Opt_cons_j,
+    cons_jac_prototype = jac_g0
 )
 Opt_prob = OptimizationProblem(
-    Opt_f, collect(x_start), SciMLBase.NullParameters(); lb = collect(lb_var), ub = collect(ub_var), lcons = lb_con, ucons = ub_con
+    Opt_f, x_start_vec, SciMLBase.NullParameters(); lb = collect(lb_var), ub = collect(ub_var), lcons = lb_con, ucons = ub_con
 )
 
 
@@ -235,28 +245,28 @@ stats = BlockSQP2.Stats("./")
 prob_default = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.vblock[], condenser = nothing
 )
 prob_vblocks = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.create_vblocks(layout), condenser = nothing
 )
 prob_condensing = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.create_vblocks(layout), condenser = condenser
 )
 prob_partialCondensing = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.create_vblocks(layout), condenser = partialCondenser
 )
@@ -267,7 +277,7 @@ BlockSQP2.init!(meth)
 BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
-x_opt = ComponentArray(x_opt, layout.vLayout)
+x_opt = ComponentArray(x_opt, layout.vLayout.ax)
 @test isapprox(f(x_opt), 1.344408; atol = 1e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
@@ -280,7 +290,7 @@ BlockSQP2.init!(meth)
 BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
-x_opt = ComponentArray(x_opt, layout.vLayout)
+x_opt = ComponentArray(x_opt, layout.vLayout.ax)
 @test isapprox(f(x_opt), 1.344408; atol = 1e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
@@ -290,7 +300,7 @@ BlockSQP2.init!(meth)
 BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
-x_opt = ComponentArray(x_opt, layout.vLayout)
+x_opt = ComponentArray(x_opt, layout.vLayout.ax)
 @test isapprox(f(x_opt), 1.344408; atol = 1e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
@@ -300,7 +310,7 @@ ub_var[1] = -100
 prob_infeasible = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.vblock[], condenser = nothing
 )
@@ -315,7 +325,7 @@ ub_con[1] = 100
 prob_infeasible_cond = BlockSQP2.Problem(
     f, g, grad_f, BlockSQP2.fnothing,
     collect(lb_var), collect(ub_var), lb_con, ub_con,
-    collect(x_start), zeros(nVar + nCon);
+    x_start_vec, zeros(nVar + nCon);
     blockIdx = _blockIdx, jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
     vblocks = BlockSQP2.vblock[], condenser = condenser
 )

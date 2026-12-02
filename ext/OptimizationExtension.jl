@@ -23,6 +23,7 @@ function SciMLBase.__init(
             vblocks::Union{Vector{BlockSQP2.vblock}, Nothing} = BlockSQP2.vblock[],
             condenser::Union{BlockSQP2.Condenser, Nothing} = nothing,
             layout::Union{NLPlayouts.NLPlayout, Nothing} = nothing,
+            N_pcond::Int = 4,
             kwargs...
             )
     if isnothing(vblocks)
@@ -31,7 +32,7 @@ function SciMLBase.__init(
     return OptimizationCache(prob, opt; 
         callback = callback, progress = progress, maxiters = maxiters,
         options=options, blockIdx = blockIdx, vblocks = vblocks, layout = layout,
-        condenser = condenser, kwargs..., cons_jac_prototype = prob.f.cons_jac_prototype)
+        condenser = condenser, N_pcond = N_pcond, cons_jac_prototype = prob.f.cons_jac_prototype, kwargs...)
 end
 
 function __map_optimizer_args!(cache::OptimizationCache,
@@ -96,9 +97,7 @@ function SciMLBase.__solve(
         _layout = cache.solver_args.layout
         _blockIdx = hessBlockIndexZeroBased(_layout)
         _vblocks = create_vblocks(_layout)
-        
-        #Deactivate this for now, requiring explicit passing of a condenser.
-        # _condenser = BlockSQP2.Condenser(_layout)
+        _condenser = BlockSQP2.PartialCondenser(_layout, cache.solver_args.N_pcond)
     end
     if !isnothing(cache.solver_args.condenser)
         _condenser = cache.solver_args.condenser

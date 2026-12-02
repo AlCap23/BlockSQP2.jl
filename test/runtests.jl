@@ -2,9 +2,6 @@ using Test
 using SafeTestsets
 
 @testset "BlockSQP2.jl " begin
-    @safetestset "Corleone layout extension" begin
-        include("corleone_layout.jl")
-    end
     @safetestset "Code quality (Aqua.jl)" begin
         using Aqua
         using BlockSQP2
@@ -159,7 +156,13 @@ using SafeTestsets
     @safetestset "Lotka Volterra manual MS" begin
         include("examples/test_lotka.jl")
     end
-    @safetestset "Lotka Volterra Corleone MS" begin
-        include("examples/test_lotka_Corleone.jl")
+    
+    @safetestset "Corleone layout extension" begin
+        include("corleone_layout.jl")
     end
+    
+    #TODO: Update testset for Corleone version >=2.1.0
+    # @safetestset "Lotka Volterra Corleone MS" begin
+    #     include("examples/test_lotka_Corleone.jl")
+    # end
 end

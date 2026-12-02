@@ -86,7 +86,7 @@ mutable struct Options
         max_filter_overrides::Integer = 2,
         par_QPs::Bool = false,
         enable_QP_cancellation::Bool = true,
-        max_auto_threads::Integer = 7,
+        max_auto_threads::Integer = min(Sys.CPU_THREADS - 1, 7),
         automatic_scaling::Bool = false,
         scaling_Theta_min::AbstractFloat = 0.1,
         scaling_Theta_max::AbstractFloat = 2.0,
@@ -153,7 +153,7 @@ mutable struct qpOASESoptions <: QPsolverOptions
         printLevel::Integer = 0,
         terminationTolerance::AbstractFloat = 5.0e6*2.221e-16
         )
-        return new(sparsityLevel, printLevel, terminationTolerance)
+        return new(matrixSparsity, printLevel, terminationTolerance)
     end
 end
 

@@ -136,9 +136,20 @@ uopt_structure = solve(
     opttol = 1.0e-6,
     options = opts,
     layout = nlplayout,
+    N_pcond = 1,
     maxiters = 300,
 )
 @test SciMLBase.successful_retcode(uopt_structure)
+
+uopt_structure_pcond = solve(
+    optprob, BlockSQP2.Optimizer(),
+    opttol = 1.0e-6,
+    options = opts,
+    layout = nlplayout,
+    N_pcond = 4,
+    maxiters = 300,
+)
+@test SciMLBase.successful_retcode(uopt_structure_pcond)
 
 condenser = BlockSQP2.Condenser(nlplayout)
 uopt_condensing = solve(

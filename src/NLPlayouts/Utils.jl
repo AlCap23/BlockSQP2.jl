@@ -1,11 +1,8 @@
 function _to_NamedTuple(arg::Integer, start::Ref{I}) where I <: Integer
     return UnitRange(start[], (start[] += I(arg)) - I(1))
 end
-function _to_NamedTuple(arg::UnitRange, start::Ref{I}) where I <: Integer
-    i = start[]
-    start[] += length(arg)
-    return arg .- I(first(arg)) .+ i
-end
+_to_NamedTuple(indices::AbstractVector{<:Integer}, start::Ref{I}) where I <: Integer =
+    _to_NamedTuple(length(indices), start)
 function _to_NamedTuple(arg::PreLayoutVec, start::Ref{I}) where {I <: Integer}
     return to_NamedTuple(arg, start)
 end
@@ -35,7 +32,7 @@ end
 
 _to_UR!(arg::Integer, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} = 
     UnitRange(start[], (start[] += I(arg)) - I(1))
-_to_UR!(arg::UnitRange, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} = 
+_to_UR!(arg::AbstractVector{<:Integer}, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} =
     UnitRange(start[], (start[] += I(length(arg))) - I(1))
 function _to_UR!(arg::PreLayoutVec{BD, T}, start::Ref{I} = Ref{Int64}(1)) where {BD, T, I <: Integer}
     ret = Tuple{BD, AbstractVector}[]
@@ -53,14 +50,10 @@ to_UR(arg::PreLayoutVec, start::I = Int64(1)) where {I <: Integer} =
 axlength(arg::ComponentArrays.Axis) = sum([length(arg[key]) for key in keys(arg)])
 
 
-function to_ViewAxis(arg::UnitRange, start::Ref{I}) where I <: Integer
-    i = start[]
-    start[] += length(arg)
-    return arg .- I(first(arg)) .+ i 
-end
 function to_ViewAxis(arg::Integer, start::Ref{I}) where {I <: Integer}
     return UnitRange(start[], (start[] += I(arg)) - I(1))
 end
+to_ViewAxis(indices::AbstractVector{<:Integer}, start::Ref{I}) where I <: Integer = to_ViewAxis(length(indices), start)
 function to_ViewAxis(arg::AbstractVector, start::Ref{I}) where I <: Integer
     ax = to_Axis(arg)
     return ViewAxis(UnitRange(start[], (start[] += I(axlength(ax))) - I(1)), ax)
@@ -77,7 +70,7 @@ function to_Axis(arg::PreLayoutVec)
 end
 
 
-function get_blockDescriptors(arg::T) where {T <: Union{Integer, UnitRange}}
+function get_blockDescriptors(arg::Union{Integer, AbstractVector{<:Integer}})
     return BlockDescriptor[]
 end
 function get_blockDescriptors(arg::PreTupleBD)

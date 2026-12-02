@@ -2,6 +2,9 @@ using Test
 using SafeTestsets
 
 @testset "BlockSQP2.jl " begin
+    @safetestset "Corleone layout extension" begin
+        include("corleone_layout.jl")
+    end
     @safetestset "Code quality (Aqua.jl)" begin
         using Aqua
         using BlockSQP2

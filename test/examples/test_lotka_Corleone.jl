@@ -1,5 +1,5 @@
 using Corleone
-using OrdinaryDiffEq
+using OrdinaryDiffEqTsit5
 using SciMLSensitivity
 using ComponentArrays
 using LuxCore

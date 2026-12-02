@@ -136,7 +136,6 @@ mutable struct Solver
             ccall(@dlsym(BSQP, "Problemspec_pass_vsystem"), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), new_Problemspec_obj, new_VariableSystem_obj)
         end
         
-        
         #Create blockSQP and QPsolver options classes on the C++ side
         new_SQPoptions_obj, new_QPsolver_options_obj = create_cxx_options(J_opts)
         
@@ -182,7 +181,7 @@ function get_itCount(sol::Solver)
     return ccall(@dlsym(BSQP, "SQPstats_get_itCount"), Cint, (Ptr{Cvoid},), sol.Jul_Stats.SQPstats_obj)
 end
 
-#Allocate space for solution on julia side and call C method to fill it
+
 function get_primal_solution(sol::Solver)
     BSQP = libblockSQP2[]
     xi_arr = Array{Cdouble, 1}(undef, sol.Jul_Problem.nVar)

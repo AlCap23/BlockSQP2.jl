@@ -136,19 +136,19 @@ function get_preLayouts()
     error("No extension method available to extract layout information from the given objects")
 end
 
+variable_ordering(model) = Ordering.unknown
+
 """
     Extract structure information from objects of a modeling framework,
-    returning a complete NLPlayout. See `extract_preLayouts` for specifics.
+    returning a complete NLPlayout. See `get_preLayouts` for specifics.
     
     This function should only be used if the complete layout information
     is available from the passed arguments and does not need to be modified 
     afterwards.
 """
-function get_layout(args...; kwargs...)
-    prevLayout, precLayout = get_preLayouts(args...; kwargs...)
-    return NLPlayout(Layout((blockDescriptors(prevLayout)...,), to_Axis(prevLayout); permutation = to_Vector(prevLayout)),
-                     Layout((blockDescriptors(precLayout)...,), to_Axis(precLayout); permutation = to_Vector(precLayout))
-                     )
+function get_layout(model, args...; kwargs...)
+    variables, constraints = get_preLayouts(model, args...; kwargs...)
+    return NLPlayout(Layout(variables; ordering = variable_ordering(model)), Layout(constraints))
 end
 
 export get_preLayouts, get_layout

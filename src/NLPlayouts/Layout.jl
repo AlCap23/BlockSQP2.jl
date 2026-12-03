@@ -127,7 +127,7 @@ function sort_blocks!(arr::AbstractVector{T}, layout::Layout) where T <: BlockDe
     return sort!(arr, by = (blk -> first(subrange(blk, layout))))
 end
 
-"""Extract blocks that have no subblocks"""
+"""Extract blocks that have no subblocks and return them sorted"""
 function simple_blocks(layout::Layout)
     layout.blocks |> Base.Fix{1}(filter, x -> (typeof(layout.ax[x].ax) <: Shaped1DAxis)) |> collect |> Base.Fix{2}(sort_blocks!, layout) #|> (arr -> sort(arr, by = (blk -> first(subrange(blk, layout.ax)))))
 end
@@ -135,6 +135,13 @@ end
 function subblocks(@nospecialize(blk::BlockDescriptor), layout::Layout)
     let __MP = tagmap(layout)
         blk in layout.blocks && return subkeys(blk, layout) .|> tag ->__MP[tag]
+    end
+    error("Block is not part of the given Layout")
+end
+
+function first_subblock(@nospecialize(blk::BlockDescriptor), layout::Layout)
+    let __MP = tagmap(layout)
+        blk in layout.blocks && return __MP[first(subkeys(blk, layout)).tag]
     end
     error("Block is not part of the given Layout")
 end

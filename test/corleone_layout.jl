@@ -19,7 +19,9 @@ using LuxCore, OrdinaryDiffEqTsit5, Random, SparseArrays, Test
     @test layout.vLayout.permutation == [1, 7, 2, 3, 5, 8, 4, 6, 9]
     @test layout.cLayout.permutation == [1, 3, 4, 5, 6, 2, 7, 8]
     @test hessBlockIndexZeroBased(layout) == [0, 3, 6, 9]
-    @test get_layout(shooting, ComponentArray(ps), st; nuser = 1).vLayout.permutation == layout.vLayout.permutation
+    packed_layout = get_layout(shooting, ComponentArray(ps), st; nuser = 1)
+    @test packed_layout.vLayout.permutation == layout.vLayout.permutation
+    @test packed_layout.cLayout.permutation == layout.cLayout.permutation
     @test BlockSQP2.condensed_nBlocks(BlockSQP2.Condenser(layout)) == 1
     @test BlockSQP2.PartialCondenser(layout, 1) isa BlockSQP2.Condenser
 

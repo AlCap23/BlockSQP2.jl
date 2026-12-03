@@ -23,7 +23,7 @@ function SciMLBase.__init(
             vblocks::Union{Vector{BlockSQP2.vblock}, Nothing} = BlockSQP2.vblock[],
             condenser::Union{BlockSQP2.Condenser, Nothing} = nothing,
             layout::Union{NLPlayouts.NLPlayout, Nothing} = nothing,
-            N_pcond::Int = 4,
+            N_pcond::Union{Int, Nothing} = nothing,
             kwargs...
             )
     if isnothing(vblocks)
@@ -69,18 +69,36 @@ function __map_optimizer_args!(cache::OptimizationCache,
     return nothing
 end
 
+ordered(values, indices) = values[indices]
+ordered(values, ::Base.OneTo) = values
+
+function solver_order(layout, n, description)
+    isnothing(layout) && return Base.OneTo(n)
+    permutation = layout.permutation
+    length(permutation) == n ||
+        throw(DimensionMismatch("The layout has $(length(permutation)) $description, expected $n."))
+    isperm(permutation) || throw(ArgumentError("Invalid $description permutation in the layout."))
+    return permutation == Base.OneTo(n) ? Base.OneTo(n) : collect(permutation)
+end
+
+original_order(indices::Base.OneTo) = indices
+original_order(indices) = invperm(indices)
 
 function SciMLBase.__solve(
     cache::OptimizationCache{O,IIP,F,RC,LB,UB,LC,UC,S,P,C,M}
  ) where {O<:BlockSQP2Optimizer,IIP,F,RC,LB,UB,LC,UC,S,P,C,M}
-    local x
-    
     num_cons = cache.ucons === nothing ? 0 : length(cache.ucons)
     num_x = length(cache.u0)
     T = eltype(cache.u0)
     
     opts = cache.solver_args.options
     callback = cache.callback
+    layout = cache.solver_args.layout
+    # Each permutation maps a solver position to its original position.
+    var_order = solver_order(isnothing(layout) ? nothing : layout.vLayout, num_x, "variables")
+    con_order = solver_order(isnothing(layout) ? nothing : layout.cLayout, num_cons, "constraints")
+    original_vars = original_order(var_order)
+    original_cons = original_order(con_order)
     maxiters = OptimizationBase._check_and_convert_maxiters(cache.solver_args.maxiters)
     maxtime = OptimizationBase._check_and_convert_maxtime(cache.solver_args.maxtime)
     
@@ -91,16 +109,22 @@ function SciMLBase.__solve(
     
     _blockIdx = Cint[0, num_x]
     _vblocks = BlockSQP2.vblock[]
-    _condenser = nothing
-    
-    if !isnothing(cache.solver_args.layout) 
-        _layout = cache.solver_args.layout
-        _blockIdx = hessBlockIndexZeroBased(_layout)
-        _vblocks = create_vblocks(_layout)
-        _condenser = BlockSQP2.PartialCondenser(_layout, cache.solver_args.N_pcond)
-    end
-    if !isnothing(cache.solver_args.condenser)
-        _condenser = cache.solver_args.condenser
+    _condenser = cache.solver_args.condenser
+
+    if !isnothing(layout)
+        _blockIdx = hessBlockIndexZeroBased(layout)
+        _vblocks = create_vblocks(layout)
+        if isnothing(_condenser) && opts.sparse
+            args = BlockSQP2.create_condenser_args(layout)
+            if args != (nothing,)
+                # Each partial target needs at least one match to eliminate.
+                max_splits = minimum(target -> max(1, fld(target.n_stages, 2)), last(args))
+                splits = something(cache.solver_args.N_pcond, min(4, max_splits))
+                1 <= splits <= max_splits ||
+                    throw(ArgumentError("N_pcond must be between 1 and $max_splits for this layout."))
+                _condenser = BlockSQP2.PartialCondenser(args..., splits)
+            end
+        end
     end
     if length(cache.solver_args.vblocks) > 0
         _vblocks = cache.solver_args.vblocks
@@ -110,34 +134,41 @@ function SciMLBase.__solve(
     end
     
     _loss = function (θ)
-        x = cache.f(θ, cache.p)
+        x = cache.f(ordered(θ, original_vars), cache.p)
         return only(x)
     end
     
     _g = function(θ)
         g_ = similar(θ)
-        cache.f.grad(g_, θ)
-        return g_
+        cache.f.grad(g_, ordered(θ, original_vars))
+        return ordered(g_, var_order)
     end
     
     _cons = begin
         if num_cons > 0
             function(θ)
                 c_ = zeros(eltype(θ), num_cons)
-                cache.f.cons(c_, θ)
-                return c_
+                cache.f.cons(c_, ordered(θ, original_vars))
+                return ordered(c_, con_order)
             end
         else
             (x) -> zeros(eltype(x), 1) # dummy constraint that it doesnt crash, TODO: FIX THIS
         end
     end
     
+    prototype = cache.solver_args.cons_jac_prototype
     _jac_cons = begin
         if num_cons > 0
             function(θ)
-                J = zeros(eltype(θ), num_cons, num_x)
-                cache.f.cons_j(J, θ)
-                return J
+                J = if prototype isa SparseMatrixCSC
+                    buffer = similar(prototype, eltype(θ))
+                    fill!(nonzeros(buffer), zero(eltype(θ)))
+                    buffer
+                else
+                    zeros(eltype(θ), num_cons, num_x)
+                end
+                cache.f.cons_j(J, ordered(θ, original_vars))
+                return Matrix(J[con_order, var_order])
             end
         else
             (x) -> zeros(eltype(x), 1, num_x)
@@ -149,7 +180,6 @@ function SciMLBase.__solve(
     elseif num_cons == 0
         Cint[], zeros(Cint, num_x + 1), x -> eltype(x)[]
     else
-        prototype = cache.solver_args.cons_jac_prototype
         if !(prototype isa SparseMatrixCSC)
             throw(ArgumentError("blockSQP2 started in sparse mode, but no cons_jac_prototype provided to the OptimizationProblem/Function."))
         end
@@ -158,34 +188,41 @@ function SciMLBase.__solve(
         end
         
         rows, cols, _ = findnz(prototype)
-        indices = CartesianIndex.(rows, cols)
+        # Tag every stored entry, including explicitly stored zeros, before
+        # permuting the pattern. CSC slicing sorts rows within each column.
+        positions = SparseMatrixCSC(num_cons, num_x, copy(SparseArrays.getcolptr(prototype)),
+            copy(rowvals(prototype)), collect(1:nnz(prototype)))
+        positions = positions[con_order, var_order]
+        indices = CartesianIndex.(rows, cols)[nonzeros(positions)]
         jac_nz = x -> begin
             J = similar(prototype, eltype(x))
             fill!(nonzeros(J), zero(eltype(x)))
-            cache.f.cons_j(J, x)
+            cache.f.cons_j(J, ordered(x, original_vars))
             return J[indices]
         end
         
-        rowvals(prototype) .- 1, SparseArrays.getcolptr(prototype) .- 1, jac_nz
+        rowvals(positions) .- 1, SparseArrays.getcolptr(positions) .- 1, jac_nz
     end
 
-    num_cons = max(1, num_cons)
+    native_num_cons = max(1, num_cons)
     _lb = isnothing(cache.lb) ? -Inf * ones(T, num_x) : cache.lb
     _ub = isnothing(cache.ub) ? Inf * ones(T, num_x) : cache.ub
-    _lb_cons = isnothing(cache.lcons) ? -Inf * ones(T, num_cons) : cache.lcons
-    _ub_cons = isnothing(cache.ucons) ? Inf * ones(T, num_cons) : cache.ucons
+    _lb_cons = num_cons == 0 || isnothing(cache.lcons) ?
+        fill(T(-Inf), native_num_cons) : ordered(cache.lcons, con_order)
+    _ub_cons = num_cons == 0 || isnothing(cache.ucons) ?
+        fill(T(Inf), native_num_cons) : ordered(cache.ucons, con_order)
     
-    _lambda_0 = zeros(T, num_x+num_cons)
+    _lambda_0 = zeros(T, num_x+native_num_cons)
     
     
     stats = BlockSQP2.Stats("./")
     
-    _lb = BlockSQP2.__lowerbounds(_lb)
-    _ub = BlockSQP2.__upperbounds(_ub)
-    _u0 = BlockSQP2.__initial_values(cache.u0)
+    _lb = collect(ordered(BlockSQP2.__lowerbounds(_lb), var_order))
+    _ub = collect(ordered(BlockSQP2.__upperbounds(_ub), var_order))
+    _u0 = collect(ordered(BlockSQP2.__initial_values(cache.u0), var_order))
     
     sqp_prob = BlockSQP2.Problem(_loss, _cons, _g, _jac_cons,
-                            _lb, _ub, _lb_cons, _ub_cons,
+                            _lb, _ub, collect(_lb_cons), collect(_ub_cons),
                             _u0, _lambda_0; 
                             blockIdx = _blockIdx,
                             vblocks = _vblocks,
@@ -206,7 +243,7 @@ function SciMLBase.__solve(
             _iterate = BlockSQP2.get_primal_solution(meth)
             _obj = _loss(_iterate)[1]
             state = OptimizationBase.OptimizationState(iter = i,
-                u = _iterate,
+                u = ordered(_iterate, original_vars),
                 objective = _obj[1])
             cret = cache.callback(state, _obj)
             (cret || BlockSQP2.is_success(ret)) && break
@@ -217,11 +254,12 @@ function SciMLBase.__solve(
     
     x_opt = BlockSQP2.get_primal_solution(meth)
     lambda = BlockSQP2.get_dual_solution(meth)
+    num_cons > 0 && (lambda = ordered(lambda, original_cons))
     f_opt = _loss(x_opt)
     retcode = BlockSQP2.is_success(ret) ? SciMLBase.ReturnCode.Success : SciMLBase.ReturnCode.Default
     
     SciMLBase.build_solution(cache, cache.opt,
-    x_opt, f_opt;
+    ordered(x_opt, original_vars), f_opt;
          (; original = (ret = ret, multiplier = lambda, solve_time = t1 - t0, solve_it = Int64(BlockSQP2.get_itCount(meth))), retcode = retcode,
             )...)
 end

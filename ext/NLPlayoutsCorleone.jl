@@ -26,10 +26,10 @@ Supply a tighter structural `hessian_pattern` in original coordinates when
 Corleone conservatively couples stages (for example for a linear callback).
 """
 function NLPlayouts.get_preLayouts(layer::Shooting, ps, st; name = :shooting,
-        N_user_con = nothing, hessian_pattern = nothing)
-    constraints, _ = isnothing(N_user_con) ? 
+        nuser = nothing, hessian_pattern = nothing)
+    constraints, _ = isnothing(nuser) ?
         Corleone.get_constraint_layout(layer, ps, st) :
-        Corleone.get_constraint_layout(layer, ps, st; N_user_con)
+        Corleone.get_constraint_layout(layer, ps, st; nuser)
     if isnothing(hessian_pattern) && layer isa Corleone.EvaluationLayer && !isnothing(layer.sparsity)
         hessian_pattern = layer.sparsity.hessian
     end

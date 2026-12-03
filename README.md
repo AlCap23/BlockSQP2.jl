@@ -98,6 +98,21 @@ x_opt = get_primal_solution(meth)
 lam_opt = get_dual_solution(meth)
 
 ```
+### Testing with a local Corleone checkout
+
+From the directory containing the `Corleone.jl` and `blockSQP2` checkouts,
+run the following in Julia. The temporary environment keeps both packages
+on their local checkouts for the test run.
+
+```julia
+using Pkg
+corleone = abspath("Corleone.jl")
+blocksqp = abspath("blockSQP2", "BlockSQP2.jl")
+Pkg.activate(; temp = true)
+Pkg.develop([PackageSpec(path = corleone), PackageSpec(path = blocksqp)])
+Pkg.test("BlockSQP2")
+```
+
 ### See also
 [Corleone.jl](https://github.com/SciML/Corleone.jl) - setup optimal control problems, apply multiple-shooting to obtain structured nonlinear optimization problems, and much more.  
   

@@ -104,6 +104,44 @@ using SafeTestsets
         @test isapprox(sol_sparse_1.u, sol_sparse_2.u; atol = 1e-5)
         @test isapprox(sol_sparse_2.u, sol_sparse_3.u; atol = 1e-5)
     end
+    @safetestset "Optimization layout permutations" begin
+        using BlockSQP2, BlockSQP2.NLPlayouts, ForwardDiff, Optimization, SparseArrays, Test
+        using Optimization.SciMLBase: successful_retcode
+
+        objective(x, _) = (x[1]^2 + 2x[2]^2 + 3x[3]^2) / 2
+        function constraints!(res, x, _)
+            res[1] = x[1] + 2x[3]
+            res[2] = x[2] - 3x[3]
+            return nothing
+        end
+        variables = Layout(TupleBD[(BlockDescriptor{nlpHess}(), [3, 1, 2])])
+        constraints = Layout(TupleBD[(BlockDescriptor{nlpConstraints}(), [2, 1])])
+        layout = NLPlayout(variables, constraints)
+        prototype = spzeros(Float64, [1, 2, 1, 2], [1, 2, 3, 3], 2, 3)
+        optimizer = BlockSQP2.Optimizer()
+        for sparse in (false, true)
+            optfun = OptimizationFunction(objective, AutoForwardDiff();
+                cons = constraints!, cons_jac_prototype = sparse ? prototype : nothing)
+            prob = OptimizationProblem(optfun, [0.2, 0.3, 0.1];
+                lb = [-Inf, -Inf, 0.0], ub = [Inf, Inf, 0.2],
+                lcons = [1.0, 4.0], ucons = [1.0, 4.0])
+            reference = solve(prob, optimizer; options = BlockSQP2.Options(; sparse))
+            seen = Ref(false)
+            function callback(state, value)
+                seen[] = true
+                @test value ≈ objective(state.u, nothing)
+                if state.iter == 1
+                    @test 0 ≤ state.u[3] ≤ 0.2 + 1e-8
+                end
+                return false
+            end
+            sol = solve(prob, optimizer; layout, callback, options = BlockSQP2.Options(; sparse))
+            @test seen[]
+            @test successful_retcode(sol)
+            @test sol.u ≈ [1.0, 4.0, 0.0] atol = 1e-6
+            @test sol.original.multiplier ≈ reference.original.multiplier atol = 1e-6
+        end
+    end
     @safetestset "LP on unit circle" begin
         using BlockSQP2
         using Optimization
@@ -161,8 +199,7 @@ using SafeTestsets
         include("corleone_layout.jl")
     end
     
-    #TODO: Update testset for Corleone version >=2.1.0
-    # @safetestset "Lotka Volterra Corleone MS" begin
-    #     include("examples/test_lotka_Corleone.jl")
-    # end
+    @safetestset "Lotka Volterra Corleone MS" begin
+        include("examples/test_lotka_Corleone.jl")
+    end
 end

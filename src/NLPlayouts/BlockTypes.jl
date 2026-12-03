@@ -79,7 +79,7 @@ end
 
 """BlockDescriptor type for describing a section of constraints
 that matches two (multiple) shooting systems in a multistage problem."""
-abstract type StageMatching <: Constraints end
+abstract type MultiStageMatching <: Constraints end
 
 
 """BlockDescriptor type for describing a section of constraints
@@ -87,10 +87,16 @@ that is a sequence of Matchings and StageMatching blocks"""
 abstract type MultiStageMatchings <: Constraints end
 function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: MultiStageMatchings
     subtypes = [blocktypeof(subblk) for subblk in subblocks(blk, layout)]
-    for i in 1:Int64((length(subtypes)-1)//2)
-        @assert subtypes[2*i - 1] <: Matchings
-        @assert subtypes[2*i] <: StageMatching
+    follows_stage = false
+    for sub in subtypes[:end-1]
+        if follows_stage
+            @assert sub <: MultiStageMatching "Matchings/MultiStageMatchings must be followed by a MultiStageMatching"
+            follows_stage = false
+        else
+            @assert sub <: Union{MultiStageMatching, Matchings, MultiStageMatchings} "MultiStageMatchings has invalid subblock"
+            follows_stage = sub <: Union{Matchings, MultiStageMatchings}
+        end
     end
-    @assert subtypes[end] <: Matchings
+    @assert !(follows_stage || subtypes[end] <: Union{Matchings, MultiStageMatchings})
 end
 

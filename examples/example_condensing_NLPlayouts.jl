@@ -1,4 +1,5 @@
 using BlockSQP2
+using SparseArrays
 using BlockSQP2.NLPlayouts
 
 
@@ -37,7 +38,7 @@ using LinearAlgebra
 con_jac_nz = Float64[-1,-2,1,1,-2,1,1,-1,1,-1,-2,1,1,-2,1,1,-1,1,-1,-2,1,1,1,1,1,1]
 con_jac_row = Int32[0,1,6,0,2,6,1,3,6,2,3,6,2,4,6,3,5,6,4,5,6,4,6,5,6,6]
 con_jac_colind = Int32[0,3,6,9,12,15,18,21,23,25,26]
-con_jac = BlockSQP2.Sparse_Matrix(7, 10, con_jac_nz, con_jac_row, con_jac_colind)
+con_jac = SparseMatrixCSC(7, 10, con_jac_colind .+ Int32(1), con_jac_row .+ Int32(1), con_jac_nz)
 
 
 full_block = Float64[0.75;-0.25;-0.25;; -0.25; 0.75; 0.25;; -0.25; 0.25; 1.25]
@@ -62,16 +63,7 @@ H[1,1] = hess[1][1,1]
 H[2:4,2:4] = hess[2]
 H[5:7,5:7] = hess[3]
 H[8:10,8:10] = hess[4]
-function to_dense(M::Integer, N::Integer, NZ::Vector{Float64}, ROW::Vector{Int32}, COLIND::Vector{Int32}) 
-    A = zeros(M, N)
-    for j = 1:N
-        for i = COLIND[j]+1:COLIND[j+1]
-            A[ROW[i]+1,j] = NZ[i]
-        end
-    end
-    return A
-end
-A_con = to_dense(7,10,con_jac_nz, con_jac_row, con_jac_colind)
+A_con = Matrix(con_jac)
 A = vcat(Diagonal(ones(10)),A_con)
 
 
@@ -93,12 +85,7 @@ condensed_h, condensed_jacobian, condensed_hess,
     BlockSQP2.full_condense!(condenser, grad_obj, con_jac, hess, lb_var, ub_var, lb_con, ub_con)
 
 conDENSEd_hess = condensed_hess[1]
-conDENSEd_jacobian = zeros(7,4)
-for j = 1:4
-    for i = condensed_jacobian.colind[j]:(condensed_jacobian.colind[j + 1] - 1)
-        conDENSEd_jacobian[condensed_jacobian.row[i + 1] + 1, j] = condensed_jacobian.nz[i + 1]
-    end
-end
+conDENSEd_jacobian = Matrix(condensed_jacobian)
 
 A_cond = vcat(Diagonal(ones(4)), conDENSEd_jacobian)
 QPALM.setup!(model, Q=conDENSEd_hess, q=condensed_h, A=A_cond, 

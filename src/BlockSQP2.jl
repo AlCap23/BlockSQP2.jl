@@ -74,6 +74,7 @@ module BlockSQP2
         size::Int64
     end
 
+    include("utils.jl")
     
     include("eval.jl")
     
@@ -87,7 +88,6 @@ module BlockSQP2
     BlockSQP2Options = Options
     export BlockSQP2Options
     
-    include("utils.jl")
     # Some utilities for computing the block structure using Symbolics.
     function compute_hessian_blocks(args...;kwargs...) 
         error("Symbolics.jl being loaded is required for Hessian block computation")

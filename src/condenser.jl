@@ -166,36 +166,21 @@ function condensed_nBlocks(J_cond::Condenser)
     return ccall(@dlsym(BSQP, "Condenser_condensed_nBlocks"), Cint, (Ptr{Cvoid},), J_cond.Condenser_obj)
 end
 
-#TODO: Use SparseMatrixCSC from SparseArrays instead
-mutable struct Sparse_Matrix
-    m::Int32
-    n::Int32
-    nz::Vector{Cdouble}
-    row::Vector{Cint}
-    colind::Vector{Cint}
-    Sparse_Matrix(arg_m::Integer, arg_n::Integer, arg_nz::Vector{FLOAT_T}, arg_row::Vector{INT_T}, arg_colind::Vector{INT_T}) where {FLOAT_T <: AbstractFloat, INT_T <: Integer} = begin
-        new(arg_m, arg_n, Cdouble[Cdouble(v) for v in arg_nz], Cint[Cint(v) for v in arg_row], Cint[Cint(v) for v in arg_colind])
-    end
-end
+"""
+    full_condense!(condenser, grad_obj, constr_jac, hess, lb_var, ub_var, lb_con, ub_con)
 
-Sparse_Matrix() = Sparse_Matrix(Cint(0), Cint(0), Cdouble[], Cint[], Cint[])
-Sparse_Matrix(arg_m::Integer, arg_n::Integer, arg_nnz::Integer) = begin
-    colind = Vector{Cint}(undef, arg_n + 1)
-    colind[arg_n + 1] = Cint(arg_nnz)
-    return Sparse_Matrix(Cint(arg_m), Cint(arg_n), Vector{Cdouble}(undef, arg_nnz), Vector{Cint}(undef, arg_nnz), colind)
-end
-
-
-function full_condense!(J_cond::Condenser, grad_obj::Vector{Float64}, constr_jac::Sparse_Matrix, hess::Vector{Matrix{Float64}}, lb_var::Vector{Float64}, ub_var::Vector{Float64}, lb_con::Vector{Float64}, ub_con::Vector{Float64})
+Condense the quadratic subproblem and return its gradient, constraint Jacobian,
+Hessian blocks, and bounds. Both Jacobians use Julia's one-based
+`SparseMatrixCSC` format. The returned Jacobian owns its storage.
+"""
+function full_condense!(J_cond::Condenser, grad_obj::Vector{Float64}, constr_jac::SparseMatrixCSC{<:AbstractFloat}, hess::Vector{Matrix{Float64}}, lb_var::Vector{Float64}, ub_var::Vector{Float64}, lb_con::Vector{Float64}, ub_con::Vector{Float64})
     BSQP = libblockSQP2[]
     cond = J_cond.Condenser_obj
     
     nVar = ccall(@dlsym(BSQP, "Condenser_nVar"), Cint, (Ptr{Cvoid},), cond)
     nCon = ccall(@dlsym(BSQP, "Condenser_nCon"), Cint, (Ptr{Cvoid},), cond)
-    nBlocks = ccall(@dlsym(BSQP, "Condenser_nBlocks"), Cint, (Ptr{Cvoid},), cond)
-    
-    nnz = Cint(length(constr_jac.nz))
-    @assert nnz == constr_jac.colind[constr_jac.n + 1]
+    size(constr_jac) == (nCon, nVar) ||
+        throw(DimensionMismatch("Expected a constraint Jacobian of size ($nCon, $nVar), got $(size(constr_jac))."))
     
     unsafe_wrap(Vector{Cdouble}, 
                 ccall(@dlsym(BSQP, "Matrix_array"), Ptr{Cdouble}, (Ptr{Cvoid},), J_cond.Matrix_grad_obj), 
@@ -203,26 +188,8 @@ function full_condense!(J_cond::Condenser, grad_obj::Vector{Float64}, constr_jac
                 own = false
                 )[:] = grad_obj
     
-    ccall(@dlsym(BSQP, "Sparse_Matrix_set_structure"), Cvoid, (Ptr{Cvoid}, Cint, Cint, Cint), J_cond.Sparse_Matrix_constr_jac, nCon, nVar, nnz)
-    
-    unsafe_wrap(Vector{Cdouble}, 
-                ccall(@dlsym(BSQP, "Sparse_Matrix_nz"), Ptr{Cdouble}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_constr_jac), 
-                nnz; 
-                own = false
-                )[:] = constr_jac.nz
-    
-    unsafe_wrap(Vector{Cint}, 
-                ccall(@dlsym(BSQP, "Sparse_Matrix_row"), Ptr{Cint}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_constr_jac), 
-                nnz; 
-                own = false
-                )[:] = constr_jac.row
-    
-    unsafe_wrap(Vector{Cint}, 
-                ccall(@dlsym(BSQP, "Sparse_Matrix_colind"), Ptr{Cint}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_constr_jac), 
-                Cint(constr_jac.n + 1);
-                own = false
-                )[:] = constr_jac.colind
-    
+    GC.@preserve J_cond copy_to_native_sparse!(J_cond.Sparse_Matrix_constr_jac, constr_jac)
+
     nBlocks = ccall(@dlsym(BSQP, "Condenser_nBlocks"), Cint, (Ptr{Cvoid},), cond)
     hsizes = unsafe_wrap(Vector{Cint}, 
                          ccall(@dlsym(BSQP, "Condenser_hsizes"), Ptr{Cint}, (Ptr{Cvoid},), cond), 
@@ -269,10 +236,9 @@ function full_condense!(J_cond::Condenser, grad_obj::Vector{Float64}, constr_jac
     if full_condense_error > 0
         error(unsafe_string(ccall(@dlsym(BSQP, "get_error_message"), Ptr{Cchar}, ())))
     end
-    
-    condensed_nVar = ccall(@dlsym(BSQP, "Condenser_condensed_nVar"), Cint, (Ptr{Cvoid},), cond)
-    condensed_nCon = ccall(@dlsym(BSQP, "Condenser_condensed_nCon"), Cint, (Ptr{Cvoid},), cond)
-    condensed_nnz = ccall(@dlsym(BSQP, "Sparse_Matrix_nnz"), Cint, (Ptr{Cvoid},), J_cond.Sparse_Matrix_condensed_constr_jac)
+
+    condensed_constr_jac = GC.@preserve J_cond copy_from_native_sparse(J_cond.Sparse_Matrix_condensed_constr_jac)
+    condensed_nCon, condensed_nVar = size(condensed_constr_jac)
     
     condensed_grad_obj = Vector{Cdouble}(undef, condensed_nVar)
     condensed_grad_obj[:] = unsafe_wrap(Vector{Cdouble},
@@ -280,23 +246,6 @@ function full_condense!(J_cond::Condenser, grad_obj::Vector{Float64}, constr_jac
                                         condensed_nVar;
                                         own = false
                                         )
-    
-    condensed_constr_jac = Sparse_Matrix(condensed_nCon, condensed_nVar, condensed_nnz)
-    condensed_constr_jac.nz[:] = unsafe_wrap(Vector{Cdouble},
-                                             ccall(@dlsym(BSQP, "Sparse_Matrix_nz"), Ptr{Cdouble}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_condensed_constr_jac),
-                                             condensed_nnz;
-                                             own = false
-                                             )
-    condensed_constr_jac.row[:] = unsafe_wrap(Vector{Cint},
-                                              ccall(@dlsym(BSQP, "Sparse_Matrix_row"), Ptr{Cint}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_condensed_constr_jac),
-                                              condensed_nnz;
-                                              own = false
-                                              )
-    condensed_constr_jac.colind[:] = unsafe_wrap(Vector{Cint},
-                                                 ccall(@dlsym(BSQP, "Sparse_Matrix_colind"), Ptr{Cint}, (Ptr{Cvoid},), J_cond.Sparse_Matrix_condensed_constr_jac),
-                                                 condensed_nVar + 1;
-                                                 own = false
-                                                 )
     
     condensed_nBlocks = ccall(@dlsym(BSQP, "Condenser_condensed_nBlocks"), Cint, (Ptr{Cvoid},), cond)
     condensed_hsizes = unsafe_wrap(Vector{Cint}, 

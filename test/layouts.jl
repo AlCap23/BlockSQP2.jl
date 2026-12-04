@@ -70,18 +70,33 @@ end
     right_side = [0.4, -0.2]
     hessian = [2.0 0.0 0.0; 0.0 3.0 0.5; 0.0 0.5 4.0]
     reference = [hessian jacobian'; jacobian zeros(2, 2)] \ vcat(-objective, right_side)
-    native = BlockSQP2.Sparse_Matrix(2, 3, nonzeros(jacobian), rowvals(jacobian) .- 1, jacobian.colptr .- 1)
-
     condenser = BlockSQP2.Condenser(layout, 0)
+    lb, ub = fill(-Inf, 3), fill(Inf, 3)
+    @test_throws DimensionMismatch BlockSQP2.full_condense!(
+        condenser, objective, spzeros(3, 2), blocks, lb, ub, right_side, right_side)
+
+    input = SparseMatrixCSC{Float32,Int32}(jacobian)
+    input_copy = copy(input)
     gradient, jac, hess, _, _, lower, upper = BlockSQP2.full_condense!(
-        condenser, objective, native, blocks, fill(-Inf, 3), fill(Inf, 3), right_side, right_side)
+        condenser, objective, input, blocks, lb, ub, right_side, right_side)
+    @test input == input_copy
     @test lower == upper
-    @test (jac.m, jac.n) == (1, 2)
-    condensed_jac = SparseMatrixCSC(jac.m, jac.n, Int.(jac.colind) .+ 1, Int.(jac.row) .+ 1, jac.nz)
-    condensed = [only(hess) condensed_jac'; condensed_jac zeros(1, 1)] \ vcat(-gradient, lower)
+    @test jac isa SparseMatrixCSC
+    @test size(jac) == (1, 2)
+    @test jac == sparse([1.0 -1.0])
+    condensed = [only(hess) jac'; jac zeros(1, 1)] \ vcat(-gradient, lower)
     # Native multipliers use the opposite sign from the KKT system above.
     restored, multipliers = BlockSQP2.recover_var_mult(condenser, condensed[1:2], [0.0, 0.0, -condensed[3]])
     @test restored ≈ reference[1:3]
     @test multipliers[1:3] ≈ zeros(3) atol = 1e-10
     @test multipliers[4:5] ≈ -reference[4:5]
+
+    # The retained row has no nonzeros in this second subproblem. Reuse the
+    # condenser and check that the earlier CSC result owns its storage.
+    zero_row = sparse([-2.0 1.0 0.0; 0.0 0.0 0.0])
+    _, empty_jac, _, _, _, _, _ = BlockSQP2.full_condense!(
+        condenser, objective, zero_row, blocks, lb, ub, [0.4, 0.0], [0.4, 0.0])
+    @test size(empty_jac) == (1, 2)
+    @test nnz(empty_jac) == 0
+    @test jac == sparse([1.0 -1.0])
 end

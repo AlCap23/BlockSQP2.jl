@@ -49,17 +49,11 @@ function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where B <: Sho
     
     #c) Hessian blocks except the first and the last must have a Free and a Dependent subblock
     #d) The size of the n-th matching subblock must match the size of the n-th dependent subblock
-    for i in eachindex(Hchildren)[2:end-1]
+    for i in eachindex(Hchildren)[2:end]
         DFchildren = subblocks(Hchildren[i], layout.vLayout)
-        @assert (length(DFchildren) == 2 && blocktypeof(first(DFchildren)) == Dependent && blocktypeof(last(DFchildren)) == Free) "Every Hessian block of a ShootingStages except the first and last must have exactly two subblocks (Free and Dependent)"
+        @assert (length(DFchildren) == 2 && blocktypeof(first(DFchildren)) == Dependent && blocktypeof(last(DFchildren)) == Free) "Every Hessian block of a ShootingStages after the first must have exactly two subblocks (Free and Dependent)"
         @assert (length(subrange(first(DFchildren), layout.vLayout)) == length(subrange(Mchildren[i-1], layout.cLayout))) "Output dimension of matching $(i-1) does not match size of associated dependent variable block (block $i)"
     end
-    
-    #e) Last Hessian block may have one Dependent or one Dependent and one Free subblock.
-    i = lastindex(Hchildren)
-    DFchildren = subblocks(Hchildren[i], layout.vLayout)
-    @assert (1 <= length(DFchildren) <= 2 && blocktypeof(first(DFchildren)) == Dependent && (length(DFchildren) == 1 || blocktypeof(last(DFchildren)) == Free)) "Every Hessian block of a ShootingStages except the first and last must have exactly two subblocks (Free and Dependent)"
-    @assert (length(subrange(first(DFchildren), layout.vLayout)) == length(subrange(Mchildren[i-1], layout.cLayout))) "Output dimension of matching $(i-1) does not match size of associated dependent variable block (block $i)"
     
     return nothing
 end

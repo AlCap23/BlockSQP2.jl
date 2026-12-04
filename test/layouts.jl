@@ -33,15 +33,33 @@ using LinearAlgebra, SparseArrays, Test
         after_state = BlockDescriptor{nlpDependent}(parent = after)
         outer_link = BlockDescriptor{nlpMultiStageMatching}(parent = outer_rows)
         inner_link = BlockDescriptor{nlpMultiStageMatching}(parent = inner_rows)
+        link_first = BlockDescriptor{nlpConstraints}(parent = outer_link)
+        link_second = BlockDescriptor{nlpConstraints}(parent = outer_link)
         stages = PreTupleBD[(initial, 1), (inner, [
             (before, [(before_state, 2)]), (after, [(after_state, 3)]),
         ])]
-        rows = PreTupleBD[(outer_link, 2), (inner_rows, [(inner_link, 3)])]
+        rows = PreTupleBD[(outer_link, [(link_first, 1), (link_second, 1)]),
+            (inner_rows, [(inner_link, 3)])]
         layout = NLPlayout(Layout(to_UR(PreTupleBD[(outer, stages)])),
             Layout(to_UR(PreTupleBD[(outer_rows, rows)])))
         @test hessBlockSizes(layout) == [1, 2, 3]
         @test subrange(outer_link, layout.cLayout) == 1:2
         @test subrange(inner_link, layout.cLayout) == 3:5
+        @test isnothing(BlockSQP2.PartialCondenser(layout; split_policy = :subsystems))
+        condenser = BlockSQP2.Condenser(layout, 0)
+        jacobian = sparse([
+            -1.0  1  0  0  0  0
+            -2.0  0  1  0  0  0
+             0.0 -1  0  1  0  0
+             0.0  0 -1  0  1  0
+             0.0 -1 -1  0  0  1
+        ])
+        blocks = [[2.0;;], Matrix{Float64}(I, 2, 2), Matrix{Float64}(I, 3, 3)]
+        gradient, jac, hess, _, _, _, _ = BlockSQP2.full_condense!(
+            condenser, ones(6), jacobian, blocks, fill(-Inf, 6), fill(Inf, 6), zeros(5), zeros(5))
+        @test size(jac) == (0, 1)
+        @test gradient ≈ [10.0]
+        @test only(hess) ≈ [21.0;;]
     end
 end
 

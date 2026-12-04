@@ -104,6 +104,13 @@ From the package directory, run `julia --project=examples examples/example_lotka
 with the examples environment set up. The example uses RK4 and manual multiple
 shooting to solve a two-phase fishery problem. A third species enters at the phase
 boundary, and a `MultiStage` layout describes both shooting systems and their link.
+It uses `Condenser(layout)` to eliminate matching states across the phase boundary.
+
+`PartialCondenser(layout, N_pcond; split_policy = :global)` splits the entire
+chain into `N_pcond` pieces. Use `split_policy = :subsystems` to retain the
+phase links and split each multiple-shooting subsystem independently. Setting
+`N_pcond = 1` condenses each selected target without splitting it. Both
+keywords can also be passed to `solve` with `layout` in sparse mode.
 
 ### Testing with a local Corleone checkout
 

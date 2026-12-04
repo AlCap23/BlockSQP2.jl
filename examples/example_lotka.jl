@@ -108,8 +108,9 @@ end
 
 hN = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(N)))
 xN = BlockDescriptor{nlpDependent}(parent = hN, tag = Symbol(:x, _subscript(N)))
+uN = BlockDescriptor{nlpFree}(parent = hN, tag = Symbol(:u, _subscript(N)))
 
-push!(vPreLayout, (hN, [(xN, nx)]))
+push!(vPreLayout, (hN, [(xN, nx), (uN, 0)]))
 push!(states, xN)
 
 
@@ -220,49 +221,49 @@ Ipoptsol = solve(Opt_prob, Ipopt.Optimizer(),
 
 
 
-function primitive_get_vsystem(arg_layout::NLPlayout)
-    blockDs = simple_blocks(arg_layout.vLayout)
+# function primitive_get_vsystem(arg_layout::NLPlayout)
+#     blockDs = simple_blocks(arg_layout.vLayout)
     
-    blockDfree = filter(blockDs) do blockD
-        blocktypeof(blockD) == nlpFree
-    end
+#     blockDfree = filter(blockDs) do blockD
+#         blocktypeof(blockD) == nlpFree
+#     end
     
-    blockDdep = filter(blockDs) do blockD
-        blocktypeof(blockD) == nlpDependent
-    end
+#     blockDdep = filter(blockDs) do blockD
+#         blocktypeof(blockD) == nlpDependent
+#     end
     
-    nfree = sublength(blockDfree[1], arg_layout.vLayout)
-    ndep = sublength(blockDdep[1], arg_layout.vLayout)
+#     nfree = sublength(blockDfree[1], arg_layout.vLayout)
+#     ndep = sublength(blockDdep[1], arg_layout.vLayout)
     
-    @assert all((blockDfree .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== nfree)
-    @assert all((blockDdep .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== ndep)
+#     @assert all((blockDfree .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== nfree)
+#     @assert all((blockDdep .|> Base.Fix{2}(sublength, arg_layout.vLayout)) .== ndep)
     
-    vgroup_ind = [Int64[] for _ in 1:(ndep + nfree)]
-    vgroup_types = append!(repeat(["state"], ndep), repeat(["control"], nfree))
+#     vgroup_ind = [Int64[] for _ in 1:(ndep + nfree)]
+#     vgroup_types = append!(repeat(["state"], ndep), repeat(["control"], nfree))
     
-    ind = 0
-    for blockD in blockDs
-        if blocktypeof(blockD) == nlpFree
-            for i in 1:nfree
-                append!(vgroup_ind[ndep + i], ind + i)
-            end
-            ind += nfree
-        else
-            for i in 1:ndep
-                append!(vgroup_ind[i], ind + i)
-            end
-            ind += ndep
-        end
-    end
+#     ind = 0
+#     for blockD in blockDs
+#         if blocktypeof(blockD) == nlpFree
+#             for i in 1:nfree
+#                 append!(vgroup_ind[ndep + i], ind + i)
+#             end
+#             ind += nfree
+#         else
+#             for i in 1:ndep
+#                 append!(vgroup_ind[i], ind + i)
+#             end
+#             ind += ndep
+#         end
+#     end
     
-    return vgroup_types, vgroup_ind
-end
+#     return vgroup_types, vgroup_ind
+# end
 
 # condenser = BlockSQP2.Condenser(layout)
 condenser = BlockSQP2.PartialCondenser(layout, 4)
 
-vgroup_types, vgroup_ind = primitive_get_vsystem(layout)
-vgroup_ind .|> v -> v .-= 1
+# vgroup_types, vgroup_ind = primitive_get_vsystem(layout)
+# vgroup_ind .|> v -> v .-= 1
 
 vblocks = BlockSQP2.create_vblocks(layout)
 
@@ -272,11 +273,11 @@ prob = BlockSQP2.Problem(
     collect(lb_var), collect(ub_var), lb_con, ub_con,
     collect(x_start), zeros(axlength(vAxis) + axlength(cAxis));
     blockIdx = hessBlockIndexZeroBased(layout), jac_g_row = ROW, jac_g_colind = COLIND, jac_g_nz = jac_gNZ,
-    vblocks = BlockSQP2.create_vblocks(layout), condenser = condenser, vgroup_types = vgroup_types, vgroup_ind = vgroup_ind
+    vblocks = BlockSQP2.create_vblocks(layout), condenser = condenser#, vgroup_types = vgroup_types, vgroup_ind = vgroup_ind
 )
 opts = BlockSQP2.sparse_options()
 opts.max_extra_steps = 0
-opts.automatic_scaling = true
+# opts.automatic_scaling = true
 opts.max_conv_QPs = 4
 opts.conv_strategy = "reduced_regularization"
 

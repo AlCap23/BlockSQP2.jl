@@ -339,4 +339,4 @@ prob_infeasible_cond = BlockSQP2.Problem(
 opts = BlockSQP2.sparse_options()
 meth = BlockSQP2.Solver(prob_infeasible_cond, opts, stats)
 BlockSQP2.init!(meth)
-@test_throws ErrorException ret = BlockSQP2.run!(meth, 200, 0)
+@test_throws ErrorException _ = BlockSQP2.run!(meth, 200, 0)

@@ -34,4 +34,24 @@ include("../../examples/example_lotka_multistage.jl")
         i == intervals && (state = lotka_multistage_transition(state))
     end
     @test cost ≈ solution.objective atol = 2e-6
+
+    global_target = only(last(BlockSQP2.create_condenser_args(layout)))
+    subsystem_targets = last(BlockSQP2.create_condenser_args(layout; split_policy = :subsystems))
+    @test (global_target.cblock_start, global_target.cblock_end) == (0, 2intervals - 1)
+    @test [(t.cblock_start, t.cblock_end) for t in subsystem_targets] ==
+        [(0, intervals - 1), (intervals, 2intervals - 1)]
+    full = BlockSQP2.Condenser(layout)
+    globally_split = BlockSQP2.PartialCondenser(layout, 3)
+    subsystem_split = BlockSQP2.PartialCondenser(layout, 2; split_policy = :subsystems)
+    @test BlockSQP2.condensed_nBlocks(full) == 1
+    @test BlockSQP2.condensed_nBlocks(globally_split) == 3
+    @test BlockSQP2.condensed_nBlocks(subsystem_split) == 4
+    @test_throws ArgumentError BlockSQP2.PartialCondenser(layout, 2; split_policy = :invalid)
+    for kwargs in ((; condenser = full), (; N_pcond = 3), (; N_pcond = 2, split_policy = :subsystems))
+        condensed = solve_lotka_multistage(model; sparse = true, layout, kwargs...)
+        @test successful_retcode(condensed)
+        @test condensed.objective ≈ solution.objective atol = 2e-6
+        problem.f.cons(residuals, condensed.u, problem.p)
+        @test maximum(abs, residuals) ≤ 1e-6
+    end
 end

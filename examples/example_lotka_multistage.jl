@@ -1,5 +1,6 @@
 using BlockSQP2, BlockSQP2.NLPlayouts
 using ForwardDiff, Optimization
+using SparseArrays
 
 # At t = 12 the first two populations carry over and a third enters at 0.5.
 # Integrating the running cost separately on each interval is equivalent to
@@ -103,20 +104,32 @@ function lotka_multistage_problem(; intervals = 20, substeps = 6)
         state, _ = advance(state, x0[control_indices[i]])
         i == intervals && (state = lotka_multistage_transition(state))
     end
-    f = OptimizationFunction(objective, AutoForwardDiff(); cons = shooting_constraints!)
+    jac_rows, jac_columns = Int[], Int[]
+    for (i, rows) in enumerate(constraint_indices)
+        previous_columns = vcat(state_indices[i], control_indices[i])
+        for column in previous_columns
+            append!(jac_rows, rows)
+            append!(jac_columns, fill(column, length(rows)))
+        end
+        append!(jac_rows, rows)
+        append!(jac_columns, state_indices[i + 1])
+    end
+    prototype = spzeros(Float64, jac_rows, jac_columns, ncon, nvar)
+    f = OptimizationFunction(objective, AutoForwardDiff(); cons = shooting_constraints!,
+        cons_jac_prototype = prototype)
     problem = OptimizationProblem(f, x0; lb = zeros(nvar), ub = upper, lcons = zeros(ncon), ucons = zeros(ncon))
     return (; problem, layout, transition, control_indices)
 end
 
-function solve_lotka_multistage(model)
-    options = BlockSQP2.Options(sparse = false, print_level = 0)
-    # Pass the block boundaries directly to solve the uncondensed problem.
+function solve_lotka_multistage(model; sparse = false, kwargs...)
+    options = BlockSQP2.Options(; sparse, print_level = 0)
     return solve(model.problem, BlockSQP2.Optimizer();
-        blockIdx = hessBlockIndexZeroBased(model.layout), options, maxiters = 200)
+        blockIdx = hessBlockIndexZeroBased(model.layout), options, maxiters = 200, kwargs...)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     model = lotka_multistage_problem()
-    solution = solve_lotka_multistage(model)
+    solution = solve_lotka_multistage(model; sparse = true, layout = model.layout,
+        condenser = BlockSQP2.Condenser(model.layout))
     println("Return code = ", solution.retcode, ", objective = ", solution.objective)
 end

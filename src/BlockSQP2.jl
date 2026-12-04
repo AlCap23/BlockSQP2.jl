@@ -29,6 +29,7 @@ module BlockSQP2
         #     LinearAlgebra.BLAS.lbt_forward(OpenBLAS32_jll.libopenblas_path)
         #     libblockSQP2[] = Base.Libc.Libdl.dlopen(blockSQP2_jll.libblockSQP2_jl)
         # end
+        # const is_dev_mode::Bool = false
     ### End ###
     
     ### Development version: Use locally built BlockSQP2_jl ###
@@ -36,6 +37,7 @@ module BlockSQP2
             libblockSQP2[] = Base.Libc.Libdl.dlopen(joinpath(Base.@__DIR__, "..", "bin", "libblockSQP2_jl"))
         end
         __init__() = __dev__()
+        const is_dev_mode::Bool = true
     ### End ###
     
     

@@ -24,6 +24,7 @@ function SciMLBase.__init(
             condenser::Union{BlockSQP2.Condenser, Nothing} = nothing,
             layout::Union{NLPlayouts.NLPlayout, Nothing} = nothing,
             N_pcond::Union{Int, Nothing} = nothing,
+            split_policy::Symbol = :global,
             kwargs...
             )
     if isnothing(vblocks)
@@ -32,7 +33,8 @@ function SciMLBase.__init(
     return OptimizationCache(prob, opt; 
         callback = callback, progress = progress, maxiters = maxiters,
         options=options, blockIdx = blockIdx, vblocks = vblocks, layout = layout,
-        condenser = condenser, N_pcond = N_pcond, cons_jac_prototype = prob.f.cons_jac_prototype, kwargs...)
+        condenser = condenser, N_pcond = N_pcond, split_policy = split_policy,
+        cons_jac_prototype = prob.f.cons_jac_prototype, kwargs...)
 end
 
 function __map_optimizer_args!(cache::OptimizationCache,
@@ -115,15 +117,8 @@ function SciMLBase.__solve(
         _blockIdx = hessBlockIndexZeroBased(layout)
         _vblocks = create_vblocks(layout)
         if isnothing(_condenser) && opts.sparse
-            args = BlockSQP2.create_condenser_args(layout)
-            if args != (nothing,)
-                # Each partial target needs at least one match to eliminate.
-                max_splits = minimum(target -> max(1, fld(target.n_stages, 2)), last(args))
-                splits = something(cache.solver_args.N_pcond, min(4, max_splits))
-                1 <= splits <= max_splits ||
-                    throw(ArgumentError("N_pcond must be between 1 and $max_splits for this layout."))
-                _condenser = BlockSQP2.PartialCondenser(args..., splits)
-            end
+            _condenser = BlockSQP2.PartialCondenser(layout, cache.solver_args.N_pcond;
+                split_policy = cache.solver_args.split_policy)
         end
     end
     if length(cache.solver_args.vblocks) > 0

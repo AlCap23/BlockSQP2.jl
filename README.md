@@ -98,6 +98,13 @@ x_opt = get_primal_solution(meth)
 lam_opt = get_dual_solution(meth)
 
 ```
+### Multistage Lotka–Volterra example
+
+From the package directory, run `julia --project=examples examples/example_lotka_multistage.jl`
+with the examples environment set up. The example uses RK4 and manual multiple
+shooting to solve a two-phase fishery problem. A third species enters at the phase
+boundary, and a `MultiStage` layout describes both shooting systems and their link.
+
 ### Testing with a local Corleone checkout
 
 From the directory containing the `Corleone.jl` and `blockSQP2` checkouts,

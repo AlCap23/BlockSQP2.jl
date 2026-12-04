@@ -194,6 +194,12 @@ using SafeTestsets
     @safetestset "Lotka Volterra manual MS" begin
         include("examples/test_lotka.jl")
     end
+    @safetestset "NLP layouts and condensing" begin
+        include("layouts.jl")
+    end
+    @safetestset "Lotka Volterra multistage RK4" begin
+        include("examples/test_lotka_multistage.jl")
+    end
     
     @safetestset "Corleone layout extension" begin
         include("corleone_layout.jl")

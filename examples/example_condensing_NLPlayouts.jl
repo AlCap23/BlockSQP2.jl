@@ -3,39 +3,34 @@ using BlockSQP2.NLPlayouts
 
 
 matchings = BlockDescriptor{nlpMatchings}(tag = :matchings)
-MSsys = BlockDescriptor{nlpMultipleShootingDF}(tag = :MSsys, matchings = matchings)
+MSsys = BlockDescriptor{nlpShootingStages}(tag = :MSsys, matchings = matchings)
 
 h0 = BlockDescriptor{nlpHess}(tag = :h0, parent = MSsys)
 h1 = BlockDescriptor{nlpHess}(tag = :h1, parent = MSsys)
 h2 = BlockDescriptor{nlpHess}(tag = :h2, parent = MSsys)
 h3 = BlockDescriptor{nlpHess}(tag = :h3, parent = MSsys)
 
-u0 = BlockDescriptor{nlpMSfree}(:control, parent = h0, tag = :u0)
+u0 = BlockDescriptor{nlpFree}(parent = h0, tag = :u0)
 
-m1 = BlockDescriptor{nlpMatching}(input = [u0], tag = :m1, parent = matchings)
-x1 = BlockDescriptor{nlpMSdependent}(:dstate, parent = h1, matching = [m1], tag = :x1)
-u1 = BlockDescriptor{nlpMSfree}(:control, parent = h1, tag = :u1)
+m1 = BlockDescriptor{nlpMatching}(tag = :m1, parent = matchings)
+x1 = BlockDescriptor{nlpDependent}(parent = h1, tag = :x1)
+u1 = BlockDescriptor{nlpFree}(parent = h1, tag = :u1)
 
-m2 = BlockDescriptor{nlpMatching}(input = [u1, x1], tag = :m2, parent = matchings)
-x2 = BlockDescriptor{nlpMSdependent}(:dstate, matching = [m2], parent = h2, tag = :x2)
-u2 = BlockDescriptor{nlpMSfree}(:control, parent = h2, tag = :u2)
+m2 = BlockDescriptor{nlpMatching}(tag = :m2, parent = matchings)
+x2 = BlockDescriptor{nlpDependent}(parent = h2, tag = :x2)
+u2 = BlockDescriptor{nlpFree}(parent = h2, tag = :u2)
 
-m3 = BlockDescriptor{nlpMatching}(input = [u2, x2], tag = :m3, parent = matchings)
-x3 = BlockDescriptor{nlpMSdependent}(:dstate, matching = [m3], parent = h3, tag = :x3)
-u3 = BlockDescriptor{nlpMSfree}(:control, parent = h3, tag = :u3)
+m3 = BlockDescriptor{nlpMatching}(tag = :m3, parent = matchings)
+x3 = BlockDescriptor{nlpDependent}(parent = h3, tag = :x3)
+u3 = BlockDescriptor{nlpFree}(parent = h3, tag = :u3)
 
 constr = BlockDescriptor{nlpConstraints}(tag = :constr)
 
 
-vLayout = TupleBD[(MSsys, [(h0, [(u0, 1)]), (h1, [(x1, 2), (u1, 1)]), (h2, [(x2, 2), (u2, 1)]), (h3,[(x3, 2), (u3, 1)])])]
-cLayout = TupleBD[(matchings, [(m1, 2), (m2, 2), (m3, 2)]), (constr, 1)]
+vLayout = PreTupleBD[(MSsys, [(h0, [(u0, 1)]), (h1, [(x1, 2), (u1, 1)]), (h2, [(x2, 2), (u2, 1)]), (h3,[(x3, 2), (u3, 1)])])]
+cLayout = PreTupleBD[(matchings, [(m1, 2), (m2, 2), (m3, 2)]), (constr, 1)]
 
-vBlocks = [MSsys, h0, h1, h2, h3, u0, x1, u1, x2, u2, x3, u3]
-cBlocks = [matchings, m1, m2, m3, constr]
-
-layout = NLPlayout((vBlocks...,), to_Axis(vLayout), (cBlocks...,), to_Axis(cLayout))
-
-
+layout = NLPlayout(Layout(to_UR(vLayout)), Layout(to_UR(cLayout)))
 
 using LinearAlgebra
 
@@ -114,8 +109,10 @@ condensed_results = QPALM.solve!(model)
 
 xi_cond = condensed_results.x
 lam_cond = condensed_results.y
-xi_rest, lam_rest = BlockSQP2.recover_var_mult(condenser, xi_cond, lam_cond)
+# QPALM's multiplier sign is opposite to the native condenser's convention.
+xi_rest, native_lam_rest = BlockSQP2.recover_var_mult(condenser, xi_cond, -lam_cond)
+lam_rest = -native_lam_rest
 
 print("\n||xi - xi_rest||_∞ = ", maximum((xi - xi_rest) .|> abs))
-print("\n||lam - lam_rest||_∞ ", maximum((lam - lam_rest) .|> abs), "\n")
+print("\n||lam - lam_rest||_∞ = ", maximum((lam - lam_rest) .|> abs), "\n")
 

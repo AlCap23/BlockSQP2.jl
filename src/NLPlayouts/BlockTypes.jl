@@ -57,16 +57,9 @@ end
 
 
 
-"""BlockDescriptor type for describing a section of constraints
-that demands a set of variables be some function of other variables"""
+"""A shooting boundary constraint block. Within `Matchings`, block order
+associates each boundary with the next interval's dependent variables."""
 abstract type Matching <: Constraints end
-
-function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: Matching
-    @assert :input in keys(kwargs) "Matching blocks must have an :input attribute"
-    @assert typeof(kwargs[:input]) <: AbstractVector ":input attribute of a Matching must be an AbstractVector"
-    @assert all(blocktypeof(blk) <: Variables for blk in kwargs[:input]) "Inputs of a Matching must be Variable blocks"
-    return BlockDescriptor{Btype{arg_T}}(; kwargs...)
-end
 
 
 """BlockDescriptor type for describing a section of constraints

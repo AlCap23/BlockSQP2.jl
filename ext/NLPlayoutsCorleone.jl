@@ -78,7 +78,6 @@ function prelayouts(layer, ps, st, constraints, name, pattern)
             shooting_ids.initialcondition, shooting_st.initialcondition)
         collection.transform isa Corleone.BoundedTransform || union!(transformed, columns.ps)
     end
-    previous = BlockDescriptor[]
     for (k, interval) in enumerate(keys(stages))
         stage = stages[interval]
         rows = constraints.state[interval]
@@ -93,9 +92,9 @@ function prelayouts(layer, ps, st, constraints, name, pattern)
             length(dep) == length(rows.u0) || throw(DimensionMismatch("State matching rows and dependent variables differ at $interval."))
             isempty(dep) && throw(ArgumentError("Interval $interval has no state matching rows to condense."))
             isdisjoint(dep, transformed) || throw(ArgumentError("State elimination requires identity coordinates for dependent states at $interval."))
-            match = BlockDescriptor{nlpMatching}(tag = Symbol(name, :_match_, k), parent = matches, input = previous)
+            match = BlockDescriptor{nlpMatching}(tag = Symbol(name, :_match_, k), parent = matches)
             push!(matching_rows, (match, rows.u0))
-            dependent = BlockDescriptor{nlpDependent}(tag = Symbol(name, :_dependent_, k), parent = hess, matching = match)
+            dependent = BlockDescriptor{nlpDependent}(tag = Symbol(name, :_dependent_, k), parent = hess)
             push!(blocks, (dependent, dep))
         end
         if !isempty(free) || k == 1 || k < length(stages)
@@ -105,7 +104,6 @@ function prelayouts(layer, ps, st, constraints, name, pattern)
             iszero(stage_of[column]) || throw(ArgumentError("Variable $column occurs in multiple shooting intervals. Split shared parameter intervals before building a stage layout."))
             stage_of[column] = k
         end
-        previous = first.(blocks)
         push!(hessians, (hess, blocks))
         isempty(rows.interior) || push!(other_rows, (BlockDescriptor{nlpConstraints}(tag = Symbol(name, :_interior_, k)), rows.interior))
     end

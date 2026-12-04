@@ -18,15 +18,16 @@
         |...Dependent
         |...Free
     
-    The dependent a free sections may have further sublayouts, marking
+    The dependent and free sections may have further sublayouts, marking
     e.g. controls and parameters.
     In addition, it must have an attribute :matchings referring to a 
-    MultipleShootingMatchings constraint block indicating the state matching
-    constraints of the system.
+    Matchings constraint block. Its k-th child matches the dependent
+    variables of interval k+1 to the previous interval.
 """
 abstract type ShootingStages <: Variables end
 
 abstract type Free <: Variables end
+"""Variables matched at the start of a shooting interval or problem stage."""
 abstract type Dependent <: Variables end
 
 

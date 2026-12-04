@@ -89,14 +89,12 @@ u0 = BlockDescriptor{nlpFree}(parent = h0, tag = :u₀)
 push!(vPreLayout, (h0, [(u0, nu)]))
 push!(controls, u0)
 
-c1 = BlockDescriptor{nlpMatching}(tag = :m₁, parent = matchings, input = [u0])
+c1 = BlockDescriptor{nlpMatching}(tag = :m₁, parent = matchings)
 push!(cPreLayout, (c1, nx))
 
-hk, uk, ck = h0, u0, c1
-xk = BlockDescriptor()
 for i = 1:(N-1)
     global hk = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(i)))
-    global xk = BlockDescriptor{nlpDependent}(parent = hk, matching = ck, tag = Symbol(:x, _subscript(i)))
+    global xk = BlockDescriptor{nlpDependent}(parent = hk, tag = Symbol(:x, _subscript(i)))
     global uk = BlockDescriptor{nlpFree}(parent = hk, tag = Symbol(:u, _subscript(i)))
     
     push!(vPreLayout, (hk, [(xk, nx), (uk, nu)]))
@@ -104,12 +102,12 @@ for i = 1:(N-1)
     push!(states, xk)
     push!(controls, uk)
     
-    global ck = BlockDescriptor{nlpMatching}(parent = matchings, input = [xk, uk], tag = Symbol(:m, _subscript(i+1)))
+    global ck = BlockDescriptor{nlpMatching}(parent = matchings, tag = Symbol(:m, _subscript(i+1)))
     push!(cPreLayout, (ck, nx))
 end
 
 hN = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(N)))
-xN = BlockDescriptor{nlpDependent}(parent = hN, matching = ck, tag = Symbol(:x, _subscript(N)))
+xN = BlockDescriptor{nlpDependent}(parent = hN, tag = Symbol(:x, _subscript(N)))
 
 push!(vPreLayout, (hN, [(xN, nx)]))
 push!(states, xN)

@@ -1,0 +1,87 @@
+using BlockSQP2, BlockSQP2.NLPlayouts
+using LinearAlgebra, SparseArrays, Test
+
+@testset "Multistage layout validation" begin
+    # The descriptor example's second shooting system starts with a dependent
+    # block belonging to the phase link, outside its own Matchings group.
+    @testset "Two shooting systems" begin
+        include("../examples/example_MultiStage.jl")
+        @test hessBlockSizes(nlpLayout) == [1, 3, 3, 3, 3, 3, 3, 2]
+        @test subrange(SM, cLayout) == 7:8
+        _, children = only(cLayoutVec)
+        first_group, _, second_group = children
+        extra = BlockDescriptor{nlpMultiStageMatching}(parent = MSTM, tag = :extra)
+        invalid = (
+            PreTupleBD[first_group, (SM, 3), second_group],
+            PreTupleBD[second_group, (SM, 2), first_group],
+            PreTupleBD[first_group, (SM, 2), second_group, (extra, 2)],
+        )
+        for rows in invalid
+            @test_throws AssertionError NLPlayout(vLayout, Layout(to_UR(PreTupleBD[(MSTM, rows)])))
+        end
+    end
+
+    @testset "Nested stage with dependent states only" begin
+        outer_rows = BlockDescriptor{nlpMultiStageMatchings}()
+        outer = BlockDescriptor{nlpMultiStage}(matchings = outer_rows)
+        inner_rows = BlockDescriptor{nlpMultiStageMatchings}(parent = outer_rows)
+        inner = BlockDescriptor{nlpMultiStage}(parent = outer, matchings = inner_rows)
+        initial = BlockDescriptor{nlpHess}(parent = outer)
+        before = BlockDescriptor{nlpHess}(parent = inner)
+        after = BlockDescriptor{nlpHess}(parent = inner)
+        before_state = BlockDescriptor{nlpDependent}(parent = before)
+        after_state = BlockDescriptor{nlpDependent}(parent = after)
+        outer_link = BlockDescriptor{nlpMultiStageMatching}(parent = outer_rows)
+        inner_link = BlockDescriptor{nlpMultiStageMatching}(parent = inner_rows)
+        stages = PreTupleBD[(initial, 1), (inner, [
+            (before, [(before_state, 2)]), (after, [(after_state, 3)]),
+        ])]
+        rows = PreTupleBD[(outer_link, 2), (inner_rows, [(inner_link, 3)])]
+        layout = NLPlayout(Layout(to_UR(PreTupleBD[(outer, stages)])),
+            Layout(to_UR(PreTupleBD[(outer_rows, rows)])))
+        @test hessBlockSizes(layout) == [1, 2, 3]
+        @test subrange(outer_link, layout.cLayout) == 1:2
+        @test subrange(inner_link, layout.cLayout) == 3:5
+    end
+end
+
+@testset "Condensing and recovery with a retained equality" begin
+    matchings = BlockDescriptor{nlpMatchings}()
+    shooting = BlockDescriptor{nlpShootingStages}(matchings = matchings)
+    first_hessian = BlockDescriptor{nlpHess}(parent = shooting)
+    next_hessian = BlockDescriptor{nlpHess}(parent = shooting)
+    initial = BlockDescriptor{nlpFree}(parent = first_hessian)
+    state = BlockDescriptor{nlpDependent}(parent = next_hessian)
+    control = BlockDescriptor{nlpFree}(parent = next_hessian)
+    matching = BlockDescriptor{nlpMatching}(parent = matchings)
+    retained = BlockDescriptor{nlpConstraints}()
+    variables = PreTupleBD[(shooting, PreTupleBD[
+        (first_hessian, [(initial, 1)]), (next_hessian, [(state, 1), (control, 1)]),
+    ])]
+    rows = PreTupleBD[(matchings, [(matching, 1)]), (retained, 1)]
+    layout = NLPlayout(Layout(to_UR(variables)), Layout(to_UR(rows)))
+    @test hessBlockIndexZeroBased(layout) == [0, 1, 3]
+    @test_throws AssertionError NLPlayout(layout.vLayout,
+        Layout(to_UR(PreTupleBD[(matchings, [(matching, 2)]), (retained, 1)])))
+
+    blocks = [[2.0;;], [3.0 0.5; 0.5 4.0]]
+    objective = [0.5, 1.0, -0.5]
+    jacobian = sparse([-2.0 1.0 0.0; 1.0 0.0 -1.0])
+    right_side = [0.4, -0.2]
+    hessian = [2.0 0.0 0.0; 0.0 3.0 0.5; 0.0 0.5 4.0]
+    reference = [hessian jacobian'; jacobian zeros(2, 2)] \ vcat(-objective, right_side)
+    native = BlockSQP2.Sparse_Matrix(2, 3, nonzeros(jacobian), rowvals(jacobian) .- 1, jacobian.colptr .- 1)
+
+    condenser = BlockSQP2.Condenser(layout, 0)
+    gradient, jac, hess, _, _, lower, upper = BlockSQP2.full_condense!(
+        condenser, objective, native, blocks, fill(-Inf, 3), fill(Inf, 3), right_side, right_side)
+    @test lower == upper
+    @test (jac.m, jac.n) == (1, 2)
+    condensed_jac = SparseMatrixCSC(jac.m, jac.n, Int.(jac.colind) .+ 1, Int.(jac.row) .+ 1, jac.nz)
+    condensed = [only(hess) condensed_jac'; condensed_jac zeros(1, 1)] \ vcat(-gradient, lower)
+    # Native multipliers use the opposite sign from the KKT system above.
+    restored, multipliers = BlockSQP2.recover_var_mult(condenser, condensed[1:2], [0.0, 0.0, -condensed[3]])
+    @test restored ≈ reference[1:3]
+    @test multipliers[1:3] ≈ zeros(3) atol = 1e-10
+    @test multipliers[4:5] ≈ -reference[4:5]
+end

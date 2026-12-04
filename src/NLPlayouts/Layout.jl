@@ -141,7 +141,7 @@ end
 
 function first_subblock(@nospecialize(blk::BlockDescriptor), layout::Layout)
     let __MP = tagmap(layout)
-        blk in layout.blocks && return __MP[first(subkeys(blk, layout)).tag]
+        blk in layout.blocks && return __MP[first(subkeys(blk, layout))]
     end
     error("Block is not part of the given Layout")
 end

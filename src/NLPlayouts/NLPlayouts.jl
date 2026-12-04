@@ -125,6 +125,9 @@ end
 include("ShootingStages.jl")
 @nlpexport ShootingStages Free Dependent
 
+include("MultiStage.jl")
+@nlpexport MultiStage MultiStageMatching MultiStageMatchings
+
 """
     Extract structure information from objects of a modeling framework, 
     returning the variable layout and constraint layout as two TupleBD[]'s.

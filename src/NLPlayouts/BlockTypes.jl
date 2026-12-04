@@ -76,27 +76,3 @@ function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: Match
     @assert all(blocktypeof(subblk) <: Matching for subblk in subblocks(blk, layout)) "All direct subblocks of a Matchings block must be of blocktype Matching"
 end
 
-
-"""BlockDescriptor type for describing a section of constraints
-that matches two (multiple) shooting systems in a multistage problem."""
-abstract type MultiStageMatching <: Constraints end
-
-
-"""BlockDescriptor type for describing a section of constraints
-that is a sequence of Matchings and StageMatching blocks"""
-abstract type MultiStageMatchings <: Constraints end
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: MultiStageMatchings
-    subtypes = [blocktypeof(subblk) for subblk in subblocks(blk, layout)]
-    follows_stage = false
-    for sub in subtypes[:end-1]
-        if follows_stage
-            @assert sub <: MultiStageMatching "Matchings/MultiStageMatchings must be followed by a MultiStageMatching"
-            follows_stage = false
-        else
-            @assert sub <: Union{MultiStageMatching, Matchings, MultiStageMatchings} "MultiStageMatchings has invalid subblock"
-            follows_stage = sub <: Union{Matchings, MultiStageMatchings}
-        end
-    end
-    @assert !(follows_stage || subtypes[end] <: Union{Matchings, MultiStageMatchings})
-end
-

@@ -1,11 +1,16 @@
 using Pkg
 
 Pkg.activate(@__DIR__)
-Pkg.develop(path = joinpath(@__DIR__, ".."))
-
-Pkg.add(name = "Corleone", version="0.0.3")
+blocksqp = PackageSpec(path = joinpath(@__DIR__, ".."))
+corleone = normpath(joinpath(@__DIR__, "..", "..", "..", "Corleone.jl"))
+if isfile(joinpath(corleone, "Project.toml"))
+    Pkg.develop([blocksqp, PackageSpec(path = corleone)])
+else
+    Pkg.develop(blocksqp)
+end
 Pkg.add("LuxCore")
 Pkg.add("OrdinaryDiffEq")
+Pkg.add("OrdinaryDiffEqTsit5")
 Pkg.add("SciMLSensitivity")
 Pkg.add("ComponentArrays")
 

@@ -53,3 +53,38 @@ using LuxCore, OrdinaryDiffEqTsit5, Random, SparseArrays, Test
     @test gl.vLayout.permutation == [3, 1, 4, 2]
     @test hessBlockSizes(gl) == [1, 3]
 end
+
+@testset "Corleone multistage layout" begin
+    ode = ODEProblem((u, p, _) -> [p[1]], [1.0], (0.0, 2.0), [2.0])
+    multiple = ShootingLayer(ode, Tsit5(),
+        Tunable(1; kind = Val(:variable)) => [1.0],
+        Tunable(1; kind = Val(:parameter)) => [1.0])
+    single = ShootingLayer(ode, Tsit5())
+    jump = StageLinkage((xf, θ) -> xf .* θ; u0 = [1.0], θ = [1.0])
+    stages = Stages(multiple, jump, single, StageLinkage([1.0]), multiple)
+    model = CorleoneDynamicOptProblem(stages, :u₁,
+        (:u₁, 2) => (; t = [0.0, 2.0], bounds = (0.0, Inf));
+        parameter_constraints = (ps -> ps.stage_2.θ) => (; lb = [0.0], ub = [2.0]))
+    layout = get_layout(model)
+    @test hessBlockSizes(layout) == [1, 3, 2, 2, 2]
+    @test layout.vLayout.permutation == [2, 1, 3, 5, 4, 6, 7, 9, 8, 10]
+    # Path rows, both phases' shooting rows, both linkages, then parameter bounds.
+    @test layout.cLayout.permutation == [3, 5, 6, 4, 1, 2, 7]
+    parent_only = get_layout(stages, model.ps, model.st; nuser = 2, nparameter = 1)
+    @test parent_only.vLayout.permutation == layout.vLayout.permutation
+    @test parent_only.cLayout.permutation == layout.cLayout.permutation
+    ps = model.ps
+    reordered = (; ps.stage_5, ps.stage_4, ps.stage_3,
+        stage_2 = (; ps.stage_2.θ, ps.stage_2.u0), ps.stage_1)
+    reordered_layout = get_layout(stages, reordered, model.st; nuser = 2, nparameter = 1)
+    @test reordered_layout.vLayout.permutation == [9, 8, 10, 6, 7, 5, 4, 2, 1, 3]
+    @test reordered_layout.cLayout.permutation == layout.cLayout.permutation
+    # The nonlinear jump can couple the outgoing interval and θ. It cannot
+    # couple θ with the lifted incoming interface state.
+    @test get_layout(model; hessian_pattern = sparse([3], [5], [true], 10, 10)).vLayout.permutation ==
+        layout.vLayout.permutation
+    @test_throws ArgumentError get_layout(model; hessian_pattern = sparse([4], [5], [true], 10, 10))
+    @test_throws ArgumentError get_layout(Stages(multiple, StageTransition((tr, _) -> last(tr.u)), single))
+    relaxed = StageLinkage([1.0]; bounds = ([-1.0], [1.0]))
+    @test_throws ArgumentError get_layout(Stages(multiple, relaxed, single))
+end

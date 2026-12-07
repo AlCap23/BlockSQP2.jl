@@ -208,4 +208,7 @@ using SafeTestsets
     @safetestset "Lotka Volterra Corleone MS" begin
         include("examples/test_lotka_Corleone.jl")
     end
+    @safetestset "Lotka Volterra multistage Corleone" begin
+        include("examples/test_lotka_multistage_Corleone.jl")
+    end
 end

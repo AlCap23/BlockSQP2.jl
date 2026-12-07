@@ -112,6 +112,25 @@ phase links and split each multiple-shooting subsystem independently. Setting
 `N_pcond = 1` condenses each selected target without splitting it. Both
 keywords can also be passed to `solve` with `layout` in sparse mode.
 
+### Corleone multistage layouts
+
+Call `get_layout(model)` with a prepared `CorleoneDynamicOptProblem` built
+from shooting phases connected by `StageLinkage` equalities. Pass the layout
+to `solve` to condense the lifted interface states along with the shooting
+states. The objective and constraints must have curvature confined to
+individual Hessian blocks. Supply `hessian_pattern` to `get_layout` to check a
+structural sparsity pattern in Corleone's original variable order.
+
+Run the example from the BlockSQP2.jl directory. The installer uses a sibling
+Corleone checkout in the workspace when available.
+
+```sh
+julia examples/install_deps.jl
+julia --project=examples examples/lotka_multistage_Corleone.jl
+```
+
+[Multistage Lotka–Volterra example](examples/lotka_multistage_Corleone.jl)
+
 ### Testing with a local Corleone checkout
 
 From the directory containing the `Corleone.jl` and `blockSQP2` checkouts,
@@ -130,6 +149,6 @@ Pkg.test("BlockSQP2")
 ### See also
 [Corleone.jl](https://github.com/SciML/Corleone.jl) - setup optimal control problems, apply multiple-shooting to obtain structured nonlinear optimization problems, and much more.  
   
-*/examples/lotka_oc_Corleone.jl* - example of using Corleone 0.0.3 to setup and parameterize an optimal control problem via [multiple shooting](https://www.sciencedirect.com/science/article/pii/S1474667017612059), and using BlockSQP2 to solve it efficiently.  
+[Single-phase Lotka–Volterra example](examples/lotka_oc_Corleone.jl) with Corleone multiple shooting and BlockSQP2.
   
 [blockSQP2 paper preprint](https://optimization-online.org/?p=32379)

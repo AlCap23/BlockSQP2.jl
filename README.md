@@ -115,11 +115,14 @@ keywords can also be passed to `solve` with `layout` in sparse mode.
 ### Corleone multistage layouts
 
 Call `get_layout(model)` with a prepared `CorleoneDynamicOptProblem` built
-from shooting phases connected by `StageLinkage` equalities. Pass the layout
-to `solve` to condense the lifted interface states along with the shooting
-states. The objective and constraints must have curvature confined to
-individual Hessian blocks. Supply `hessian_pattern` to `get_layout` to check a
-structural sparsity pattern in Corleone's original variable order.
+from shooting phases connected by `StageTransition` or `StageLinkage`.
+A direct transition merges the previous phase's final interval with the next
+phase's first interval, including the transition parameters in that Hessian
+block. An equality-constrained linkage keeps the phases separate and lets the
+condenser eliminate the lifted interface state. For a block-diagonal Hessian,
+transition callbacks should read data from the preceding phase's final shooting
+interval. Pass `hessian_pattern` to `get_layout` to validate curvature against the
+resulting blocks in Corleone's original variable order.
 
 Run the example from the BlockSQP2.jl directory. The installer uses a sibling
 Corleone checkout in the workspace when available.

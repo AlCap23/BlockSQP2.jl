@@ -84,7 +84,16 @@ end
     @test get_layout(model; hessian_pattern = sparse([3], [5], [true], 10, 10)).vLayout.permutation ==
         layout.vLayout.permutation
     @test_throws ArgumentError get_layout(model; hessian_pattern = sparse([4], [5], [true], 10, 10))
-    @test_throws ArgumentError get_layout(Stages(multiple, StageTransition((tr, _) -> last(tr.u)), single))
+    transition = StageTransition((tr, p) -> last(tr.u) .+ only(p); p = [0.5])
+    merged = Stages(multiple, transition, multiple, StageLinkage([1.0]), single)
+    merged_layout = get_layout(merged)
+    @test hessBlockSizes(merged_layout) == [1, 4, 2, 2]
+    @test merged_layout.vLayout.permutation == [2, 1, 3, 4, 6, 5, 7, 8, 9]
+    @test length(blocks_of_type(nlpShootingStages, merged_layout.vLayout)) == 1
+    @test length(blocks_of_type(nlpMultiStageMatching, merged_layout.cLayout)) == 1
+    @test get_layout(merged; hessian_pattern = sparse([3], [6], [true], 9, 9)).vLayout.permutation ==
+        merged_layout.vLayout.permutation
+    @test_throws ArgumentError get_layout(merged; hessian_pattern = sparse([2], [6], [true], 9, 9))
     relaxed = StageLinkage([1.0]; bounds = ([-1.0], [1.0]))
     @test_throws ArgumentError get_layout(Stages(multiple, relaxed, single))
 end

@@ -33,8 +33,12 @@ function create_condenser_args(layout::NLPlayout; split_policy::Symbol = :global
     isempty(systems) && return (nothing,)
 
     variable_blocks = simple_blocks(variables)
-    constraint_blocks = unique([something(condenser_constraint_block(block), block)
-        for block in simple_blocks(constraints) if sublength(block, constraints) > 0])
+    constraint_blocks = unique(
+        [
+            something(condenser_constraint_block(block), block)
+                for block in simple_blocks(constraints) if sublength(block, constraints) > 0
+        ]
+    )
     hessians = sort_blocks!(blocks_of_type(nlpHess, variables), variables)
     blocks = create_vblocks(layout)
     targets = condensing_target[]
@@ -45,8 +49,12 @@ function create_condenser_args(layout::NLPlayout; split_policy::Symbol = :global
         last_matching = findlast(block -> has_parent(block, matching_group), constraint_blocks)
         first_variable = findfirst(block -> has_parent(block, system), variable_blocks)
         last_variable = findlast(block -> has_parent(block, system), variable_blocks)
-        push!(targets, condensing_target(last_matching - first_matching + 1, first_variable - 1, last_variable,
-            first_matching - 1, last_matching))
+        push!(
+            targets, condensing_target(
+                last_matching - first_matching + 1, first_variable - 1, last_variable,
+                first_matching - 1, last_matching
+            )
+        )
     end
     isempty(targets) && return (nothing,)
     cblocks = [cblock(sublength(block, constraints)) for block in constraint_blocks]
@@ -70,8 +78,10 @@ number of pieces per target. Use `1` to condense each selected target without
 splitting it. By default, use up to four pieces that each eliminate at least
 one matching row block.
 """
-function PartialCondenser(layout::NLPlayout, N_pcond::Union{Integer, Nothing} = nothing,
-        add_dep_bounds::Integer = 1; split_policy::Symbol = :global)
+function PartialCondenser(
+        layout::NLPlayout, N_pcond::Union{Integer, Nothing} = nothing,
+        add_dep_bounds::Integer = 1; split_policy::Symbol = :global
+    )
     args = create_condenser_args(layout; split_policy)
     first(args) === nothing && return nothing
     max_splits = minimum(target -> max(1, fld(target.n_stages, 2)), last(args))

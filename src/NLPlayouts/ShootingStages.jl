@@ -33,7 +33,7 @@ abstract type Free <: Variables end
 abstract type Dependent <: Variables end
 
 
-function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: ShootingStages
+function BlockDescriptor{arg_T}(; kwargs...) where {arg_T <: ShootingStages}
     @assert :matchings in keys(kwargs) && blocktypeof(kwargs[:matchings]) <: Matchings
     return BlockDescriptor{Btype{ShootingStages}}(; kwargs...)
 end
@@ -60,21 +60,20 @@ function assert_dependent_hessian(hessian, matching, layout::NLPlayout)
 end
 
 
-function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where B <: ShootingStages
+function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where {B <: ShootingStages}
     #a) Direct subblocks must be Hessian blocks
     Hchildren = subblocks(BD, layout.vLayout)
     @assert all(isa.(blocktypeof.(Hchildren), Type{Hess})) "All direct subblocks of ShootingStages must have BlockType \"Hess\""
-    
+
     #b) One matching block for each shooting stage
     MTC = BD.attr[:matchings]
     Mchildren = subblocks(MTC, layout.cLayout)
     @assert (length(Mchildren) == length(Hchildren) - 1) "Number matching conditions does not match number of shooting stages"
     assert_initial_hessian(first(Hchildren), layout.vLayout)
-    
+
     for (hessian, matching) in zip(Iterators.drop(Hchildren, 1), Mchildren)
         assert_dependent_hessian(hessian, matching, layout)
     end
-    
+
     return nothing
 end
-

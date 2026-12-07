@@ -25,8 +25,10 @@ The prepared problem form checks Corleone's structural Lagrangian Hessian.
 Supply a tighter structural `hessian_pattern` in original coordinates when
 Corleone conservatively couples stages (for example for a linear callback).
 """
-function NLPlayouts.get_preLayouts(layer::Shooting, ps, st; name = :shooting,
-        nuser = nothing, hessian_pattern = nothing)
+function NLPlayouts.get_preLayouts(
+        layer::Shooting, ps, st; name = :shooting,
+        nuser = nothing, hessian_pattern = nothing
+    )
     constraints, _ = isnothing(nuser) ?
         Corleone.get_constraint_layout(layer, ps, st) :
         Corleone.get_constraint_layout(layer, ps, st; nuser)
@@ -39,8 +41,10 @@ function NLPlayouts.get_preLayouts(layer::CorleoneLayout; kwargs...)
     return get_preLayouts(layer, ps, st; kwargs...)
 end
 
-function NLPlayouts.get_preLayouts(prob::Corleone.CorleoneDynamicOptProblem{<:Shooting};
-        name = :shooting, hessian_pattern = nothing)
+function NLPlayouts.get_preLayouts(
+        prob::Corleone.CorleoneDynamicOptProblem{<:Shooting};
+        name = :shooting, hessian_pattern = nothing
+    )
     constraints, _ = Corleone.get_constraint_layout(prob)
     layer, ps, st = Corleone.get_layout_inputs(prob)
     isnothing(hessian_pattern) && (hessian_pattern = Corleone.get_hessian_pattern(prob))
@@ -70,8 +74,10 @@ function add_constraints!(blocks, tag, rows)
     return nothing
 end
 
-function shooting_blocks(stages, rows, name, columns, transformed;
-        parent = nothing, matching_parent = nothing, linkage = 1:0)
+function shooting_blocks(
+        stages, rows, name, columns, transformed;
+        parent = nothing, matching_parent = nothing, linkage = 1:0
+    )
     keys(stages) == keys(rows) || throw(ArgumentError("Variable and constraint shooting intervals differ."))
     multiple = length(stages) > 1
     matches = BlockDescriptor{nlpMatchings}(tag = Symbol(name, :_matchings), parent = matching_parent)
@@ -120,15 +126,19 @@ Supply a sparse `hessian_pattern` in original packed coordinates to check
 that curvature stays within the resulting Hessian blocks. A transition that
 reads earlier shooting intervals can violate this requirement.
 """
-function NLPlayouts.get_preLayouts(prob::Corleone.CorleoneDynamicOptProblem{<:Corleone.Stages};
-        name = :multistage, hessian_pattern = nothing)
+function NLPlayouts.get_preLayouts(
+        prob::Corleone.CorleoneDynamicOptProblem{<:Corleone.Stages};
+        name = :multistage, hessian_pattern = nothing
+    )
     constraints, _ = Corleone.get_constraint_layout(prob)
     stages, ps, st = Corleone.get_layout_inputs(prob)
     return multistage_prelayouts(stages, ps, st, constraints, name, hessian_pattern)
 end
 
-function NLPlayouts.get_preLayouts(stages::Corleone.Stages, ps, st;
-        name = :multistage, nuser::Integer = 0, nparameter::Integer = 0, hessian_pattern = nothing)
+function NLPlayouts.get_preLayouts(
+        stages::Corleone.Stages, ps, st;
+        name = :multistage, nuser::Integer = 0, nparameter::Integer = 0, hessian_pattern = nothing
+    )
     constraints, _ = Corleone.get_constraint_layout(stages, ps, st; nuser, nparameter)
     return multistage_prelayouts(stages, ps, st, constraints, name, hessian_pattern)
 end
@@ -152,8 +162,10 @@ function multistage_prelayouts(stages, ps, st, constraints, name, pattern)
             match = BlockDescriptor{nlpMultiStageMatching}(parent = matchings, tag = Symbol(group_name, :_linkage))
             push!(matching_rows, (match, linkage))
         end
-        variables, matches, remaining = shooting_blocks(shooting[key], constraints.state[key], group_name,
-            columns, transformed; parent = system, matching_parent = matchings, linkage)
+        variables, matches, remaining = shooting_blocks(
+            shooting[key], constraints.state[key], group_name,
+            columns, transformed; parent = system, matching_parent = matchings, linkage
+        )
         append!(phases, variables)
         append!(matching_rows, matches)
         append!(ordinary, remaining)
@@ -178,7 +190,7 @@ function check_variable_partition(pattern, n, columns)
         stage_of[column] = stage
     end
     all(!iszero, stage_of) || throw(ArgumentError("The shooting schedule leaves packed variables outside all intervals."))
-    isnothing(pattern) || check_hessian(pattern, stage_of)
+    return isnothing(pattern) || check_hessian(pattern, stage_of)
 end
 
 function check_hessian(pattern::AbstractSparseMatrixCSC, stage_of)
@@ -188,6 +200,7 @@ function check_hessian(pattern::AbstractSparseMatrixCSC, stage_of)
         i = rowvals(pattern)[p]
         stage_of[i] == stage_of[j] || throw(ArgumentError("Hessian pattern couples variables $i and $j across blocks. A stage-block Hessian requires stage-local curvature."))
     end
+    return
 end
 
 end

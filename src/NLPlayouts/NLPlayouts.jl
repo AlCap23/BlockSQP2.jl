@@ -58,34 +58,34 @@ export PreTupleBD, PreLayoutVec, TupleBD, LayoutVec
 
 include("Utils.jl")
 export to_NamedTuple,
-       to_ComponentArray,
-       to_Vector,
-       to_UR, 
-       axlength,
-       to_Axis,
-       get_blockDescriptors,
-       subkeys,
-       sublength,
-       subrange,
-       has_parent,
-       has_parent_type,
-       has_parent_subtype
-       
+    to_ComponentArray,
+    to_Vector,
+    to_UR,
+    axlength,
+    to_Axis,
+    get_blockDescriptors,
+    subkeys,
+    sublength,
+    subrange,
+    has_parent,
+    has_parent_type,
+    has_parent_subtype
+
 include("Layout.jl")
-export Layout, 
-       NLPlayout, 
-       tagmap, 
-       assert_Layout,
-       blocks_of_type,
-       sort_blocks!,
-       simple_blocks,
-       subblocks
+export Layout,
+    NLPlayout,
+    tagmap,
+    assert_Layout,
+    blocks_of_type,
+    sort_blocks!,
+    simple_blocks,
+    subblocks
 
 include("BlockTypes.jl")
 
-export hessBlockSizes, 
-       hessBlockIndexZeroBased, 
-       hessBlockIndexOneBased
+export hessBlockSizes,
+    hessBlockIndexZeroBased,
+    hessBlockIndexOneBased
 
 """Export the given names with a prefix, 
 e.g. > @prefixexport pref SomeType
@@ -106,20 +106,21 @@ macro nlpexport(args...)
     return esc(:(@prefixexport(nlp, $(args...))))
 end
 
-@nlpexport( Block,
-            Variables,
-            Constraints,
-            Hess,
-            Matching,
-            Matchings,
-            State,
-            States,
-            Control,
-            Controls,
-            Parameter,
-            Parameters,
-            ShootingCollections
-            )
+@nlpexport(
+    Block,
+    Variables,
+    Constraints,
+    Hess,
+    Matching,
+    Matchings,
+    State,
+    States,
+    Control,
+    Controls,
+    Parameter,
+    Parameters,
+    ShootingCollections
+)
 
 
 include("ShootingStages.jl")

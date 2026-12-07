@@ -19,8 +19,8 @@ mutable struct Layout{B} <: AbstractLayout
     ax::ComponentArrays.AbstractAxis
     permutation::AbstractVector
     ordering::Ordering.T
-    
-    function Layout(blocks::B, ax::A; permutation::P = nothing, ordering = Ordering.unknown) where {B, A <: ComponentArrays.AbstractAxis, P <: Union{AbstractVector, Nothing}}        
+
+    function Layout(blocks::B, ax::A; permutation::P = nothing, ordering = Ordering.unknown) where {B, A <: ComponentArrays.AbstractAxis, P <: Union{AbstractVector, Nothing}}
         if isnothing(permutation)
             permutation = UnitRange{Int64}(1, axlength(ax))
         else
@@ -30,12 +30,12 @@ mutable struct Layout{B} <: AbstractLayout
             end
         end
         layout = new{typeof(blocks)}(blocks, ax, permutation, ordering)
-        
+
         #All blocks should either be variable blocks or constraint blocks
         btypes = blocks .|> blocktypeof |> collect |> unique!
         ltype = btypes[1] <: Variables ? Variables : Constraints
         @assert all(btypes .|> x -> x <: ltype)
-        
+
         btypes .|> bt -> assert_Layout(bt, layout)
         blocks .|> blk -> assert_Layout(blk, layout)
         return layout
@@ -48,7 +48,7 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", layout::Layout)
     tags = [blk.tag for blk in layout.blocks]
-    print(io, "Layout with blocks tagged ", tags, "\npermutation ", layout.permutation, "\nordering ", layout.ordering)
+    return print(io, "Layout with blocks tagged ", tags, "\npermutation ", layout.permutation, "\nordering ", layout.ordering)
 end
 Base.show(io::IO, layout::Layout) = Base.show(io, MIME"text/plain"(), layout)
 
@@ -69,7 +69,7 @@ function Base.show(io::IO, M::MIME"text/plain", layout::NLPlayout)
     Base.show(io, M, layout.vLayout)
     print(io, ",\ncLayout = ")
     Base.show(io, M, layout.cLayout)
-    print(")")
+    return print(")")
 end
 Base.show(io::IO, layout::NLPlayout) = Base.show(io, MIME"text/plain"(), layout)
 
@@ -88,21 +88,19 @@ Base.show(io::IO, layout::NLPlayout) = Base.show(io, MIME"text/plain"(), layout)
 # end
 
 
-
-
 """
     Methods for specific block types should provide sanity checks for the 
     layout the BlockDescriptor is embedded in. E.g. a multiple shooting variable
     block should have free and dependent (indirect) subblocks.
 """
-function assert_Layout(::BlockDescriptor{B}, ::Layout) where B <: Block end
+function assert_Layout(::BlockDescriptor{B}, ::Layout) where {B <: Block} end
 
 """
     Methods for specific block types should provide sanity checks for all
     BlockDescriptors of that type in the layout, e.g. Hessian blocks 
     must cover the full range.
 """
-function assert_Layout(::Type{B}, ::Layout) where B <: Block end
+function assert_Layout(::Type{B}, ::Layout) where {B <: Block} end
 
 """
     Method for specific block types should provide sanity checks for all
@@ -110,7 +108,7 @@ function assert_Layout(::Type{B}, ::Layout) where B <: Block end
     E.g. a multiple shooting variable block should reference an associated
     constraint block of Matchings.
 """
-function assert_Layout(::BlockDescriptor{B}, ::NLPlayout) where B <: Block end
+function assert_Layout(::BlockDescriptor{B}, ::NLPlayout) where {B <: Block} end
 
 
 tagmap(layout::Layout) = Dict((BD.tag => BD) for BD in layout.blocks)
@@ -119,22 +117,22 @@ subkeys(@nospecialize(blk::BlockDescriptor), layout::Layout) = subkeys(blk, layo
 subrange(@nospecialize(blk::BlockDescriptor), layout::Layout) = subrange(blk, layout.ax)
 sublength(@nospecialize(blk::BlockDescriptor), layout::Layout) = sublength(blk, layout.ax)
 
-function blocks_of_type(::Type{T}, layout::Layout) where T <: Block
+function blocks_of_type(::Type{T}, layout::Layout) where {T <: Block}
     return layout.blocks |> Base.Fix{1}(filter, blk -> blocktypeof(blk) <: T) |> collect
 end
 
-function sort_blocks!(arr::AbstractVector{T}, layout::Layout) where T <: BlockDescriptor
+function sort_blocks!(arr::AbstractVector{T}, layout::Layout) where {T <: BlockDescriptor}
     return sort!(arr, by = (blk -> first(subrange(blk, layout))))
 end
 
 """Extract blocks that have no subblocks and return them sorted"""
 function simple_blocks(layout::Layout)
-    layout.blocks |> Base.Fix{1}(filter, x -> (typeof(layout.ax[x].ax) <: Shaped1DAxis)) |> collect |> Base.Fix{2}(sort_blocks!, layout) #|> (arr -> sort(arr, by = (blk -> first(subrange(blk, layout.ax)))))
+    return layout.blocks |> Base.Fix{1}(filter, x -> (typeof(layout.ax[x].ax) <: Shaped1DAxis)) |> collect |> Base.Fix{2}(sort_blocks!, layout) #|> (arr -> sort(arr, by = (blk -> first(subrange(blk, layout.ax)))))
 end
 
 function subblocks(@nospecialize(blk::BlockDescriptor), layout::Layout)
     let __MP = tagmap(layout)
-        blk in layout.blocks && return subkeys(blk, layout) .|> tag ->__MP[tag]
+        blk in layout.blocks && return subkeys(blk, layout) .|> tag -> __MP[tag]
     end
     error("Block is not part of the given Layout")
 end

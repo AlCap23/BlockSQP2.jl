@@ -14,15 +14,15 @@ include("../../examples/example_lotka_multistage.jl")
 
     residuals = similar(problem.lcons)
     problem.f.cons(residuals, problem.u0, problem.p)
-    @test maximum(abs, residuals) ≤ 1e-12
+    @test maximum(abs, residuals) ≤ 1.0e-12
     solution = solve_lotka_multistage(model)
     @test successful_retcode(solution)
-    @test solution.objective ≈ 1.5337534 atol = 2e-6
+    @test solution.objective ≈ 1.5337534 atol = 2.0e-6
     @test solution.objective < problem.f(problem.u0, problem.p)
     problem.f.cons(residuals, solution.u, problem.p)
-    @test maximum(abs, residuals) ≤ 1e-6
+    @test maximum(abs, residuals) ≤ 1.0e-6
     controls = [solution.u[indices] for indices in control_indices]
-    @test all(control -> -1e-8 ≤ only(control) ≤ 1 + 1e-8, controls)
+    @test all(control -> -1.0e-8 ≤ only(control) ≤ 1 + 1.0e-8, controls)
 
     # Replay the optimized controls without lifted states to independently
     # check continuity, the population introduced at the transition, and cost.
@@ -33,7 +33,7 @@ include("../../examples/example_lotka_multistage.jl")
         cost += increment
         i == intervals && (state = lotka_multistage_transition(state))
     end
-    @test cost ≈ solution.objective atol = 2e-6
+    @test cost ≈ solution.objective atol = 2.0e-6
 
     global_target = only(last(BlockSQP2.create_condenser_args(layout)))
     subsystem_targets = last(BlockSQP2.create_condenser_args(layout; split_policy = :subsystems))
@@ -50,8 +50,8 @@ include("../../examples/example_lotka_multistage.jl")
     for kwargs in ((; condenser = full), (; N_pcond = 3), (; N_pcond = 2, split_policy = :subsystems))
         condensed = solve_lotka_multistage(model; sparse = true, layout, kwargs...)
         @test successful_retcode(condensed)
-        @test condensed.objective ≈ solution.objective atol = 2e-6
+        @test condensed.objective ≈ solution.objective atol = 2.0e-6
         problem.f.cons(residuals, condensed.u, problem.p)
-        @test maximum(abs, residuals) ≤ 1e-6
+        @test maximum(abs, residuals) ≤ 1.0e-6
     end
 end

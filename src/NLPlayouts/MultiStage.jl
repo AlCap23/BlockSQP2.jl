@@ -12,7 +12,7 @@ of each ShootingStages or nested MultiStage child in its corresponding position.
 Each stage starts with a Hessian block containing a Free section and, where
 there is an incoming stage matching, a preceding Dependent section."""
 abstract type MultiStage <: Variables end
-function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: MultiStage
+function BlockDescriptor{arg_T}(; kwargs...) where {arg_T <: MultiStage}
     @assert :matchings in keys(kwargs) && blocktypeof(kwargs[:matchings]) <: MultiStageMatchings
     return BlockDescriptor{Btype{arg_T}}(; kwargs...)
 end
@@ -24,7 +24,7 @@ abstract type MultiStageMatching <: Constraints end
 """BlockDescriptor type for describing a section of constraints
 that orders within-stage matching groups and between-stage matching blocks."""
 abstract type MultiStageMatchings <: Constraints end
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: MultiStageMatchings
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: MultiStageMatchings}
     subtypes = [blocktypeof(subblk) for subblk in subblocks(blk, layout)]
     follows_stage = false
     for sub in subtypes
@@ -36,6 +36,7 @@ function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: Multi
             follows_stage = sub <: Union{Matchings, MultiStageMatchings}
         end
     end
+    return
 end
 
 

@@ -3,10 +3,12 @@ using LuxCore, OrdinaryDiffEqTsit5, Random, SparseArrays, Test
 
 @testset "Corleone shooting layout" begin
     ode = ODEProblem((u, p, t) -> [p[1], 1.0], [1.0, 0.0], (0.0, 3.0), [2.0, 3.0])
-    shooting = ShootingLayer(ode, Tsit5(),
+    shooting = ShootingLayer(
+        ode, Tsit5(),
         Tunable(1; kind = Val(:variable)) => [0.0, 0.5, 1.0, 2.0],
         Tunable(2; kind = Val(:variable)) => [1.0, 2.0],
-        Constant(2; kind = Val(:parameter)) => nothing)
+        Constant(2; kind = Val(:parameter)) => nothing
+    )
     ps, st = LuxCore.setup(MersenneTwister(1), shooting)
     @test_throws ArgumentError get_layout(shooting, ps, st)
     ps, st = add_parameter_segments!(shooting, ps, st)
@@ -48,9 +50,11 @@ using LuxCore, OrdinaryDiffEqTsit5, Random, SparseArrays, Test
 
     # Nonadjacent states 1 and 3 share a lookup. Boundary matching rows
     # still order the three dependent coordinates by physical state.
-    grouped = ShootingLayer(ODEProblem((u, p, t) -> zero(u), ones(3), (0.0, 2.0), Float64[]), Tsit5(),
+    grouped = ShootingLayer(
+        ODEProblem((u, p, t) -> zero(u), ones(3), (0.0, 2.0), Float64[]), Tsit5(),
         Tunable([1, 3]; kind = Val(:variable)) => [1.0],
-        Tunable(2; kind = Val(:variable)) => [0.0, 1.0])
+        Tunable(2; kind = Val(:variable)) => [0.0, 1.0]
+    )
     gl = get_layout(grouped)
     @test gl.vLayout.permutation == [3, 1, 4, 2]
     @test hessBlockSizes(gl) == [1, 3]
@@ -58,15 +62,19 @@ end
 
 @testset "Corleone multistage layout" begin
     ode = ODEProblem((u, p, _) -> [p[1]], [1.0], (0.0, 2.0), [2.0])
-    multiple = ShootingLayer(ode, Tsit5(),
+    multiple = ShootingLayer(
+        ode, Tsit5(),
         Tunable(1; kind = Val(:variable)) => [1.0],
-        Tunable(1; kind = Val(:parameter)) => [1.0])
+        Tunable(1; kind = Val(:parameter)) => [1.0]
+    )
     single = ShootingLayer(ode, Tsit5())
     jump = StageLinkage((xf, θ) -> xf .* θ; u0 = [1.0], θ = [1.0])
     stages = Stages(multiple, jump, single, StageLinkage([1.0]), multiple)
-    model = CorleoneDynamicOptProblem(stages, :u₁,
+    model = CorleoneDynamicOptProblem(
+        stages, :u₁,
         (:u₁, 2) => (; t = [0.0, 2.0], bounds = (0.0, Inf));
-        parameter_constraints = (ps -> ps.stage_2.θ) => (; lb = [0.0], ub = [2.0]))
+        parameter_constraints = (ps -> ps.stage_2.θ) => (; lb = [0.0], ub = [2.0])
+    )
     layout = get_layout(model)
     @test hessBlockSizes(layout) == [1, 3, 2, 2, 2]
     @test layout.vLayout.permutation == [2, 1, 3, 5, 4, 6, 7, 9, 8, 10]
@@ -76,8 +84,10 @@ end
     @test parent_only.vLayout.permutation == layout.vLayout.permutation
     @test parent_only.cLayout.permutation == layout.cLayout.permutation
     ps = model.ps
-    reordered = (; ps.stage_5, ps.stage_4, ps.stage_3,
-        stage_2 = (; ps.stage_2.θ, ps.stage_2.u0), ps.stage_1)
+    reordered = (;
+        ps.stage_5, ps.stage_4, ps.stage_3,
+        stage_2 = (; ps.stage_2.θ, ps.stage_2.u0), ps.stage_1,
+    )
     reordered_layout = get_layout(stages, reordered, model.st; nuser = 2, nparameter = 1)
     @test reordered_layout.vLayout.permutation == [9, 8, 10, 6, 7, 5, 4, 2, 1, 3]
     @test reordered_layout.cLayout.permutation == layout.cLayout.permutation

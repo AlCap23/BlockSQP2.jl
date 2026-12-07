@@ -10,13 +10,15 @@ function lotka_corleone_phase(initial, intervals)
         return vcat(lotka_multistage_rhs(population, p), lotka_multistage_cost(population))
     end
     n = length(initial)
-    ode = ODEProblem(dynamics, initial, (0.0, 12.0), [0.0]; abstol = 1e-10, reltol = 1e-9)
+    ode = ODEProblem(dynamics, initial, (0.0, 12.0), [0.0]; abstol = 1.0e-10, reltol = 1.0e-9)
     grid = collect(range(0.0, 12.0; length = intervals + 1))[2:(end - 1)]
-    return ShootingLayer(ode, Tsit5(),
+    return ShootingLayer(
+        ode, Tsit5(),
         Tunable(collect(1:(n - 1)); kind = Val(:variable), lowerbound = 0.0) => grid,
         Tunable(n; kind = Val(:variable)) => grid,
         Tunable(1; kind = Val(:parameter), default = 0.0, lowerbound = 0.0, upperbound = 1.0) => grid;
-        quadratures = [n], controls = [1])
+        quadratures = [n], controls = [1]
+    )
 end
 
 # The only constraints in this model are matchings. A row reads the preceding
@@ -48,8 +50,10 @@ function lotka_multistage_corleone_problem(; intervals::Integer = 20)
     phase2_initial = vcat(lotka_multistage_transition(initial), 0.0)
     phase2 = lotka_corleone_phase(phase2_initial, intervals)
     # Carry over both populations and the running cost, and introduce species 3.
-    linkage = StageLinkage((xf, _) -> vcat(lotka_multistage_transition(xf), last(xf));
-        u0 = phase2_initial, bounds_u0 = ([0.0, 0.0, 0.0, -Inf], fill(Inf, 4)))
+    linkage = StageLinkage(
+        (xf, _) -> vcat(lotka_multistage_transition(xf), last(xf));
+        u0 = phase2_initial, bounds_u0 = ([0.0, 0.0, 0.0, -Inf], fill(Inf, 4))
+    )
     stages = Stages(phase1, linkage, phase2)
     model = CorleoneDynamicOptProblem(stages, :u₄; rng = MersenneTwister(42))
     layout = get_layout(model)
@@ -59,8 +63,10 @@ function lotka_multistage_corleone_problem(; intervals::Integer = 20)
 end
 
 function solve_lotka_multistage_corleone(example; options = BlockSQP2.Options(print_level = 0), kwargs...)
-    return solve(example.problem, BlockSQP2.Optimizer();
-        layout = example.layout, options, maxiters = 300, opt_tol = 1e-6, kwargs...)
+    return solve(
+        example.problem, BlockSQP2.Optimizer();
+        layout = example.layout, options, maxiters = 300, opt_tol = 1.0e-6, kwargs...
+    )
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

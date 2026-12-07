@@ -1,34 +1,33 @@
-
 """BlockDescriptor type for describing a collection of (initial) state (parameterization) variables"""
 abstract type State <: Variables end
 abstract type States <: Variables end
 
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: States
-    @assert all(blocktypeof(subblk) <: State for subblk in subblocks(blk, layout)) "All direct subblocks of a States block must be of blocktype State"
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: States}
+    return @assert all(blocktypeof(subblk) <: State for subblk in subblocks(blk, layout)) "All direct subblocks of a States block must be of blocktype State"
 end
-    
+
 """BlockDescriptor type for describing a collection of control parameterization variables"""
 abstract type Control <: Variables end
 abstract type Controls <: Variables end
 
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: Controls
-    @assert all(blocktypeof(subblk) <: Control for subblk in subblocks(blk, layout)) "All direct subblocks of a Controls block must be of blocktype Control"
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: Controls}
+    return @assert all(blocktypeof(subblk) <: Control for subblk in subblocks(blk, layout)) "All direct subblocks of a Controls block must be of blocktype Control"
 end
 
 """BlockDescriptor type for describing a collection of (localized) parameter variables"""
 abstract type Parameter <: Variables end
 abstract type Parameters <: Variables end
 
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: Parameters
-    @assert all(blocktypeof(subblk) <: Parameter for subblk in subblocks(blk, layout)) "All direct subblocks of a Parameters block must be of blocktype Parameter"
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: Parameters}
+    return @assert all(blocktypeof(subblk) <: Parameter for subblk in subblocks(blk, layout)) "All direct subblocks of a Parameters block must be of blocktype Parameter"
 end
 
 """BlockDescriptor type of describing a collection of variables of a multiple shooting system, sorted by individual parameters, controls and states as opposed to being sorted by stage"""
 abstract type ShootingCollections <: Variables end
 
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: ShootingCollections
-    @assert all(blocktypeof(subblk) <: Union{State, States, Control, Controls, Parameter, Parameters} for subblk in subblocks(blk, layout)) "All direct subblocks of a ShootingCollections must be Control(s), Parameter(s) or State(s)"
-end    
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: ShootingCollections}
+    return @assert all(blocktypeof(subblk) <: Union{State, States, Control, Controls, Parameter, Parameters} for subblk in subblocks(blk, layout)) "All direct subblocks of a ShootingCollections must be Control(s), Parameter(s) or State(s)"
+end
 
 """BlockDescriptor type for describing a section of variables 
 corresponding to a block of a block-diagonal Hessian"""
@@ -52,9 +51,8 @@ hessBlockIndexZeroBased(layout::NLPlayout) = hessBlockIndexZeroBased(layout.vLay
 hessBlockIndexOneBased(layout::NLPlayout) = hessBlockIndexOneBased(layout.vLayout)
 
 function assert_Layout(::Type{Hess}, layout::Layout)
-    @assert sum(hessBlockSizes(layout)) == axlength(layout.ax)
+    return @assert sum(hessBlockSizes(layout)) == axlength(layout.ax)
 end
-
 
 
 """A shooting boundary constraint block. Within `Matchings`, block order
@@ -65,7 +63,6 @@ abstract type Matching <: Constraints end
 """BlockDescriptor type for describing a section of constraints
 that is made up of several Matching blocks"""
 abstract type Matchings <: Constraints end
-function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where B <: Matchings
-    @assert all(blocktypeof(subblk) <: Matching for subblk in subblocks(blk, layout)) "All direct subblocks of a Matchings block must be of blocktype Matching"
+function assert_Layout(blk::BlockDescriptor{B}, layout::Layout) where {B <: Matchings}
+    return @assert all(blocktypeof(subblk) <: Matching for subblk in subblocks(blk, layout)) "All direct subblocks of a Matchings block must be of blocktype Matching"
 end
-

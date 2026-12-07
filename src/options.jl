@@ -47,52 +47,52 @@ mutable struct Options
     enable_premature_termination::Bool
     indef_delay::Cint
     function Options(;
-        maxiters::Integer = 100,
-        eps::AbstractFloat = 1.0e-16,
-        inf::AbstractFloat = Inf,
-        print_level::Integer = 1,
-        print_colored::Bool = true,
-        debug_level::Integer = 0,
-        opt_tol::AbstractFloat = 1.0e-6,
-        feas_tol::AbstractFloat = 1.0e-6,
-        sparse::Bool = true,
-        enable_rest::Bool = true,
-        lim_mem::Bool = true,
-        mem_size::Integer = 20,
-        block_hess::Integer = 1,
-        hess_approx::Union{String, Symbol, Vector{Cchar}} = "SR1",
-        fallback_approx::Union{String, Symbol, Vector{Cchar}} = "BFGS",
-        initial_hess_scale::AbstractFloat = 1.0,
-        sizing::Union{String, Symbol, Vector{Cchar}} = "OL",
-        fallback_sizing::Union{String, Symbol, Vector{Cchar}} = "COL",
-        COL_eps::AbstractFloat = 0.1,
-        COL_tau_1::AbstractFloat = 0.5,
-        COL_tau_2::AbstractFloat = 1.0e4,
-        OL_eps::AbstractFloat = 1.0e-4,
-        BFGS_damping_factor::AbstractFloat = 1/3,
-        conv_strategy::Union{String, Symbol, Vector{Cchar}} = "full_regularization",
-        max_conv_QPs::Integer = 4,
-        enable_linesearch::Bool = true,
-        max_linesearch_steps::Integer = 10,
-        max_consec_reduced_steps::Integer = 8,
-        max_consec_skipped_updates::Integer = 100,
-        skip_first_linesearch::Bool = false,
-        max_SOC::Integer = 3,
-        qpsol::Union{String, Symbol, Vector{Cchar}} = "qpOASES",
-        qpsol_options::Union{QPsolverOptions, Nothing} = nothing,
-        max_QP_it::Integer = 5000,
-        max_QP_secs::AbstractFloat = 3600.0,
-        max_extra_steps::Integer = 0,
-        max_filter_overrides::Integer = 2,
-        par_QPs::Bool = false,
-        enable_QP_cancellation::Bool = true,
-        max_auto_threads::Integer = min(Sys.CPU_THREADS - 1, 7),
-        automatic_scaling::Bool = false,
-        scaling_Theta_min::AbstractFloat = 0.1,
-        scaling_Theta_max::AbstractFloat = 2.0,
-        enable_premature_termination::Bool = false,
-        indef_delay::Integer = 3
-    )
+            maxiters::Integer = 100,
+            eps::AbstractFloat = 1.0e-16,
+            inf::AbstractFloat = Inf,
+            print_level::Integer = 1,
+            print_colored::Bool = true,
+            debug_level::Integer = 0,
+            opt_tol::AbstractFloat = 1.0e-6,
+            feas_tol::AbstractFloat = 1.0e-6,
+            sparse::Bool = true,
+            enable_rest::Bool = true,
+            lim_mem::Bool = true,
+            mem_size::Integer = 20,
+            block_hess::Integer = 1,
+            hess_approx::Union{String, Symbol, Vector{Cchar}} = "SR1",
+            fallback_approx::Union{String, Symbol, Vector{Cchar}} = "BFGS",
+            initial_hess_scale::AbstractFloat = 1.0,
+            sizing::Union{String, Symbol, Vector{Cchar}} = "OL",
+            fallback_sizing::Union{String, Symbol, Vector{Cchar}} = "COL",
+            COL_eps::AbstractFloat = 0.1,
+            COL_tau_1::AbstractFloat = 0.5,
+            COL_tau_2::AbstractFloat = 1.0e4,
+            OL_eps::AbstractFloat = 1.0e-4,
+            BFGS_damping_factor::AbstractFloat = 1 / 3,
+            conv_strategy::Union{String, Symbol, Vector{Cchar}} = "full_regularization",
+            max_conv_QPs::Integer = 4,
+            enable_linesearch::Bool = true,
+            max_linesearch_steps::Integer = 10,
+            max_consec_reduced_steps::Integer = 8,
+            max_consec_skipped_updates::Integer = 100,
+            skip_first_linesearch::Bool = false,
+            max_SOC::Integer = 3,
+            qpsol::Union{String, Symbol, Vector{Cchar}} = "qpOASES",
+            qpsol_options::Union{QPsolverOptions, Nothing} = nothing,
+            max_QP_it::Integer = 5000,
+            max_QP_secs::AbstractFloat = 3600.0,
+            max_extra_steps::Integer = 0,
+            max_filter_overrides::Integer = 2,
+            par_QPs::Bool = false,
+            enable_QP_cancellation::Bool = true,
+            max_auto_threads::Integer = min(Sys.CPU_THREADS - 1, 7),
+            automatic_scaling::Bool = false,
+            scaling_Theta_min::AbstractFloat = 0.1,
+            scaling_Theta_max::AbstractFloat = 2.0,
+            enable_premature_termination::Bool = false,
+            indef_delay::Integer = 3
+        )
         return new(
             maxiters,
             eps,
@@ -149,9 +149,9 @@ mutable struct qpOASESoptions <: QPsolverOptions
     printLevel::Cint
     terminationTolerance::Cdouble
     function qpOASESoptions(;
-        matrixSparsity::Integer = -1,
-        printLevel::Integer = 0,
-        terminationTolerance::AbstractFloat = 5.0e6*2.221e-16
+            matrixSparsity::Integer = -1,
+            printLevel::Integer = 0,
+            terminationTolerance::AbstractFloat = 5.0e6 * 2.221e-16
         )
         return new(matrixSparsity, printLevel, terminationTolerance)
     end
@@ -165,31 +165,31 @@ function create_cxx_options(opts::Options)
     # Constants
     ccall(@dlsym(BSQP, "SQPoptions_set_eps"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.eps))
     ccall(@dlsym(BSQP, "SQPoptions_set_inf"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.inf))
-    
+
     # Output
     ccall(@dlsym(BSQP, "SQPoptions_set_print_level"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.print_level))
     ccall(@dlsym(BSQP, "SQPoptions_set_print_colored"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cchar(opts.print_colored))
     ccall(@dlsym(BSQP, "SQPoptions_set_debug_level"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.debug_level))
-    
+
     # Termination criteria
     ccall(@dlsym(BSQP, "SQPoptions_set_opt_tol"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.opt_tol))
     ccall(@dlsym(BSQP, "SQPoptions_set_feas_tol"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.feas_tol))
     ccall(@dlsym(BSQP, "SQPoptions_set_enable_premature_termination"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.enable_premature_termination))
     ccall(@dlsym(BSQP, "SQPoptions_set_max_extra_steps"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_extra_steps))
-    
+
     # Line search heuristics
     ccall(@dlsym(BSQP, "SQPoptions_set_max_filter_overrides"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_filter_overrides))
 
     # Derivative evaluation
     ccall(@dlsym(BSQP, "SQPoptions_set_sparse"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.sparse))
-    
+
     # Restoration phase
     ccall(@dlsym(BSQP, "SQPoptions_set_enable_rest"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.enable_rest))
-    
+
     # Full/limited memory quasi newton
     ccall(@dlsym(BSQP, "SQPoptions_set_lim_mem"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.lim_mem))
     ccall(@dlsym(BSQP, "SQPoptions_set_mem_size"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.mem_size))
-    
+
     # Hessian approximation
     ccall(@dlsym(BSQP, "SQPoptions_set_block_hess"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.block_hess))
     ret = ccall(@dlsym(BSQP, "SQPoptions_set_hess_approx"), Cint, (Ptr{Cvoid}, Cstring), SQPoptions_obj, Cstring(pointer(ascii(string(opts.hess_approx)))))
@@ -201,7 +201,7 @@ function create_cxx_options(opts::Options)
         error(unsafe_string(ccall(@dlsym(BSQP, "get_error_message"), Ptr{Cchar}, ())))
     end
     ccall(@dlsym(BSQP, "SQPoptions_set_indef_delay"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.indef_delay))
-    
+
     # Hessian sizing
     ccall(@dlsym(BSQP, "SQPoptions_set_initial_hess_scale"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.initial_hess_scale))
     ret = ccall(@dlsym(BSQP, "SQPoptions_set_sizing"), Cint, (Ptr{Cvoid}, Cstring), SQPoptions_obj, Cstring(pointer(ascii(string(opts.sizing)))))
@@ -212,31 +212,31 @@ function create_cxx_options(opts::Options)
     if ret > 0
         error(unsafe_string(ccall(@dlsym(BSQP, "get_error_message"), Ptr{Cchar}, ())))
     end
-    
+
     ccall(@dlsym(BSQP, "SQPoptions_set_COL_eps"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.COL_eps))
     ccall(@dlsym(BSQP, "SQPoptions_set_COL_tau_1"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.COL_tau_1))
     ccall(@dlsym(BSQP, "SQPoptions_set_COL_tau_2"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.COL_tau_2))
     ccall(@dlsym(BSQP, "SQPoptions_set_OL_eps"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.OL_eps))
-    
+
     # Quasi-Newton
     ccall(@dlsym(BSQP, "SQPoptions_set_BFGS_damping_factor"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.BFGS_damping_factor))
-    
+
     # Convexification strategy
     ret = ccall(@dlsym(BSQP, "SQPoptions_set_conv_strategy"), Cint, (Ptr{Cvoid}, Cstring), SQPoptions_obj, Cstring(pointer(ascii(string(opts.conv_strategy)))))
     if ret > 0
         error(unsafe_string(ccall(@dlsym(BSQP, "get_error_message"), Ptr{Cchar}, ())))
     end
-    
+
     ccall(@dlsym(BSQP, "SQPoptions_set_max_conv_QPs"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_conv_QPs))
     ccall(@dlsym(BSQP, "SQPoptions_set_par_QPs"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.par_QPs))
     ccall(@dlsym(BSQP, "SQPoptions_set_enable_QP_cancellation"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.enable_QP_cancellation))
     ccall(@dlsym(BSQP, "SQPoptions_set_max_auto_threads"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_auto_threads))
-    
+
     # Scaling
     ccall(@dlsym(BSQP, "SQPoptions_set_automatic_scaling"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.automatic_scaling))
     ccall(@dlsym(BSQP, "SQPoptions_set_scaling_Theta_min"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.scaling_Theta_min))
     ccall(@dlsym(BSQP, "SQPoptions_set_scaling_Theta_max"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.scaling_Theta_max))
-    
+
     # Filter line search
     ccall(@dlsym(BSQP, "SQPoptions_set_enable_linesearch"), Cvoid, (Ptr{Cvoid}, Cchar), SQPoptions_obj, Cchar(opts.enable_linesearch))
     ccall(@dlsym(BSQP, "SQPoptions_set_max_linesearch_steps"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_linesearch_steps))
@@ -244,7 +244,7 @@ function create_cxx_options(opts::Options)
     ccall(@dlsym(BSQP, "SQPoptions_set_max_consec_skipped_updates"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_consec_skipped_updates))
     ccall(@dlsym(BSQP, "SQPoptions_set_skip_first_linesearch"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.skip_first_linesearch))
     ccall(@dlsym(BSQP, "SQPoptions_set_max_SOC"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_SOC))
-    
+
     #qpsol and qpsol_options below
     ccall(@dlsym(BSQP, "SQPoptions_set_max_QP_it"), Cvoid, (Ptr{Cvoid}, Cint), SQPoptions_obj, Cint(opts.max_QP_it))
     ccall(@dlsym(BSQP, "SQPoptions_set_max_QP_secs"), Cvoid, (Ptr{Cvoid}, Cdouble), SQPoptions_obj, Cdouble(opts.max_QP_secs))
@@ -257,9 +257,9 @@ function create_cxx_options(opts::Options)
         ccall(@dlsym(BSQP, "qpOASES_options_set_printLevel"), Cvoid, (Ptr{Cvoid}, Cint), QPsolver_options_obj, Cint(opts.qpsol_options.printLevel))
         ccall(@dlsym(BSQP, "qpOASES_options_set_terminationTolerance"), Cvoid, (Ptr{Cvoid}, Cdouble), QPsolver_options_obj, Cdouble(opts.qpsol_options.terminationTolerance))
         ccall(@dlsym(BSQP, "SQPoptions_set_qpsol_options"), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), SQPoptions_obj, QPsolver_options_obj)
-    # elseif typeof(opts.qpsol_options) == ...
+        # elseif typeof(opts.qpsol_options) == ...
     end
-    
+
     return SQPoptions_obj, QPsolver_options_obj
 end
 
@@ -270,7 +270,7 @@ function sparse_options()
     opts.sizing = :OL
     opts.fallback_approx = :BFGS
     opts.fallback_sizing = :COL
-    opts.opt_tol = 1e-6
-    opts.feas_tol = 1e-6
+    opts.opt_tol = 1.0e-6
+    opts.feas_tol = 1.0e-6
     return opts
 end

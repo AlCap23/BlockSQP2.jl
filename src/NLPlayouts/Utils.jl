@@ -1,7 +1,7 @@
-function _to_NamedTuple(arg::Integer, start::Ref{I}) where I <: Integer
+function _to_NamedTuple(arg::Integer, start::Ref{I}) where {I <: Integer}
     return UnitRange(start[], (start[] += I(arg)) - I(1))
 end
-_to_NamedTuple(indices::AbstractVector{<:Integer}, start::Ref{I}) where I <: Integer =
+_to_NamedTuple(indices::AbstractVector{<:Integer}, start::Ref{I}) where {I <: Integer} =
     _to_NamedTuple(length(indices), start)
 function _to_NamedTuple(arg::PreLayoutVec, start::Ref{I}) where {I <: Integer}
     return to_NamedTuple(arg, start)
@@ -26,11 +26,11 @@ function to_Vector(arg::Integer)
 end
 to_Vector(arg::AbstractVector) = collect(arg)
 function to_Vector(arg::LayoutVec)
-    arg .|> last .|> to_Vector |> Base.splat(vcat)
+    return arg .|> last .|> to_Vector |> Base.splat(vcat)
 end
 
 
-_to_UR!(arg::Integer, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} = 
+_to_UR!(arg::Integer, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} =
     UnitRange(start[], (start[] += I(arg)) - I(1))
 _to_UR!(arg::AbstractVector{<:Integer}, start::Ref{I} = Ref{Int64}(1)) where {I <: Integer} =
     UnitRange(start[], (start[] += I(length(arg))) - I(1))
@@ -43,7 +43,7 @@ function _to_UR!(arg::PreLayoutVec{BD, T}, start::Ref{I} = Ref{Int64}(1)) where 
     return ret
 end
 
-to_UR(arg::PreLayoutVec, start::I = Int64(1)) where {I <: Integer} = 
+to_UR(arg::PreLayoutVec, start::I = Int64(1)) where {I <: Integer} =
     _to_UR!(arg, Ref(start))
 
 
@@ -53,15 +53,15 @@ axlength(arg::ComponentArrays.Axis) = sum([length(arg[key]) for key in keys(arg)
 function to_ViewAxis(arg::Integer, start::Ref{I}) where {I <: Integer}
     return UnitRange(start[], (start[] += I(arg)) - I(1))
 end
-to_ViewAxis(indices::AbstractVector{<:Integer}, start::Ref{I}) where I <: Integer = to_ViewAxis(length(indices), start)
-function to_ViewAxis(arg::AbstractVector, start::Ref{I}) where I <: Integer
+to_ViewAxis(indices::AbstractVector{<:Integer}, start::Ref{I}) where {I <: Integer} = to_ViewAxis(length(indices), start)
+function to_ViewAxis(arg::AbstractVector, start::Ref{I}) where {I <: Integer}
     ax = to_Axis(arg)
     return ViewAxis(UnitRange(start[], (start[] += I(axlength(ax))) - I(1)), ax)
 end
 
 function to_Axis(arg::PreLayoutVec)
     names = Symbol[]
-    vals = Union{UnitRange,ViewAxis}[]
+    vals = Union{UnitRange, ViewAxis}[]
     start = Ref(1)
     for elem in arg
         push!(vals, to_ViewAxis(last(elem), start))
@@ -108,7 +108,6 @@ function sublength(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
 end
 
 
-
 function has_parent(@nospecialize(b::BlockDescriptor), @nospecialize(p::BlockDescriptor))
     return !isnothing(b.parent) && (b.parent == p || has_parent(b.parent, p))
 end
@@ -116,10 +115,10 @@ end
 """
 Check whether the BlockDescriptor or any of its parents are of a certain block type.
 """
-function has_parent_type(@nospecialize(blk::BlockDescriptor), TP::Type{T}) where T <: Block
+function has_parent_type(@nospecialize(blk::BlockDescriptor), TP::Type{T}) where {T <: Block}
     return blocktypeof(blk) isa Type{T} || (!isnothing(blk.parent) && has_parent_type(blk.parent, TP))
 end
 
-function has_parent_subtype(@nospecialize(blk::BlockDescriptor), TP::Type{T}) where T <: Block
+function has_parent_subtype(@nospecialize(blk::BlockDescriptor), TP::Type{T}) where {T <: Block}
     return blocktypeof(blk) <: T || (!isnothing(blk.parent) && has_parent_subtype(blk.parent, TP))
 end

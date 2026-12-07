@@ -35,6 +35,6 @@ end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     (; prob, layout) = lotka_corleone_problem()
-    solution = solve(prob, BlockSQP2.Optimizer(); layout, N_pcond = 4, maxiters = 300, opt_tol = 1e-5)
+    solution = solve(prob, BlockSQP2.Optimizer(); layout, N_pcond = 4, maxiters = 300, opt_tol = 1.0e-5)
     println("Return code = ", solution.retcode, ", objective = ", solution.objective)
 end

@@ -28,8 +28,10 @@ function lotka_multistage_interval(state, control, step, substeps)
         k3 = lotka_multistage_rhs(midpoint2, control)
         endpoint = state + step * k3
         k4 = lotka_multistage_rhs(endpoint, control)
-        cost += step / 6 * (lotka_multistage_cost(state) + 2lotka_multistage_cost(midpoint1) +
-            2lotka_multistage_cost(midpoint2) + lotka_multistage_cost(endpoint))
+        cost += step / 6 * (
+            lotka_multistage_cost(state) + 2lotka_multistage_cost(midpoint1) +
+                2lotka_multistage_cost(midpoint2) + lotka_multistage_cost(endpoint)
+        )
         state += step / 6 * (k1 + 2k2 + 2k3 + k4)
     end
     return state, cost
@@ -69,8 +71,10 @@ function lotka_multistage_problem(; intervals = 20, substeps = 6)
         push!(rows, (continuity, boundary_rows))
     end
 
-    layout = NLPlayout(Layout(to_UR(PreTupleBD[(system, stages)])),
-        Layout(to_UR(PreTupleBD[(matchings, rows)])))
+    layout = NLPlayout(
+        Layout(to_UR(PreTupleBD[(system, stages)])),
+        Layout(to_UR(PreTupleBD[(matchings, rows)]))
+    )
     state_indices = vcat([1:0], [subrange(state, layout.vLayout) for state in states])
     control_indices = [subrange(control, layout.vLayout) for control in controls]
     constraint_indices = [subrange(block, layout.cLayout) for block in simple_blocks(layout.cLayout)]
@@ -115,21 +119,27 @@ function lotka_multistage_problem(; intervals = 20, substeps = 6)
         append!(jac_columns, state_indices[i + 1])
     end
     prototype = spzeros(Float64, jac_rows, jac_columns, ncon, nvar)
-    f = OptimizationFunction(objective, AutoForwardDiff(); cons = shooting_constraints!,
-        cons_jac_prototype = prototype)
+    f = OptimizationFunction(
+        objective, AutoForwardDiff(); cons = shooting_constraints!,
+        cons_jac_prototype = prototype
+    )
     problem = OptimizationProblem(f, x0; lb = zeros(nvar), ub = upper, lcons = zeros(ncon), ucons = zeros(ncon))
     return (; problem, layout, transition, control_indices)
 end
 
 function solve_lotka_multistage(model; sparse = false, kwargs...)
     options = BlockSQP2.Options(; sparse, print_level = 0)
-    return solve(model.problem, BlockSQP2.Optimizer();
-        blockIdx = hessBlockIndexZeroBased(model.layout), options, maxiters = 200, kwargs...)
+    return solve(
+        model.problem, BlockSQP2.Optimizer();
+        blockIdx = hessBlockIndexZeroBased(model.layout), options, maxiters = 200, kwargs...
+    )
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     model = lotka_multistage_problem()
-    solution = solve_lotka_multistage(model; sparse = true, layout = model.layout,
-        condenser = BlockSQP2.Condenser(model.layout))
+    solution = solve_lotka_multistage(
+        model; sparse = true, layout = model.layout,
+        condenser = BlockSQP2.Condenser(model.layout)
+    )
     println("Return code = ", solution.retcode, ", objective = ", solution.objective)
 end

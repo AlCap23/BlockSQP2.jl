@@ -4,64 +4,64 @@ using Test
 const lotka_params = Dict{Symbol, Float64}(
     :c0 => 0.4,
     :c1 => 0.2,
-    :t0 => 0.,
-    :t1 => 12.
+    :t0 => 0.0,
+    :t1 => 12.0
 )
 
 const lotka_vparams = Dict{Symbol, Vector{Float64}}(
     :x_init => [0.5, 0.7]
 )
 
-function lotka_rhs(x,u)
+function lotka_rhs(x, u)
     c0, c1 = (lotka_params[x] for x in (:c0, :c1))
-    return [x[1] - x[1]*x[2] - u[1]*c0*x[1], -x[2] + x[1]*x[2] - u[1]*c1*x[2]]
+    return [x[1] - x[1] * x[2] - u[1] * c0 * x[1], -x[2] + x[1] * x[2] - u[1] * c1 * x[2]]
 end
 const lotka_nx = 2
 const lotka_nu = 1
 
-function lotka_quad(x,u)
+function lotka_quad(x, u)
     return [(x[1] - 1)^2 + (x[2] - 1)^2]
 end
 
 function RK4_step(rhs, quad, x0, u, DT = 1.0)
     K1, K1q = rhs(x0, u), quad(x0, u)
-    K2, K2q = rhs(x0 + DT/2 * K1, u), quad(x0 + DT/2 * K1, u)
-    K3, K3q = rhs(x0 + DT/2 * K2, u), quad(x0 + DT/2 * K2, u)
+    K2, K2q = rhs(x0 + DT / 2 * K1, u), quad(x0 + DT / 2 * K1, u)
+    K3, K3q = rhs(x0 + DT / 2 * K2, u), quad(x0 + DT / 2 * K2, u)
     K4, K4q = rhs(x0 + DT * K3, u), quad(x0 + DT * K3, u)
-    x1 = x0 + DT/6*(K1 + 2*K2 + 2*K3 + K4)
-    Q  = DT/6*(K1q + 2*K2q + 2*K3q + K4q)
+    x1 = x0 + DT / 6 * (K1 + 2 * K2 + 2 * K3 + K4)
+    Q = DT / 6 * (K1q + 2 * K2q + 2 * K3q + K4q)
     return x1, Q
 end
 
 function RK4_M(rhs, quad, x0, u, DT = 1.0, M = 2)
-    x, q = RK4_step(rhs, quad, x0, u, DT/M)
-    for i = 2:M
-        x, _q = RK4_step(rhs, quad, x, u, DT/M)
+    x, q = RK4_step(rhs, quad, x0, u, DT / M)
+    for i in 2:M
+        x, _q = RK4_step(rhs, quad, x, u, DT / M)
         q += _q
     end
     return x, q
 end
 
-function ODEsol_multi(rhs, quad, xk::AbstractArray{DTP}, uk::AbstractArray{DTP}, T = 12.0, M = 2) where DTP <: Number
+function ODEsol_multi(rhs, quad, xk::AbstractArray{DTP}, uk::AbstractArray{DTP}, T = 12.0, M = 2) where {DTP <: Number}
     _N_stages = size(xk, 2)
-    DT = T/_N_stages
+    DT = T / _N_stages
     TMP = Vector{Tuple{Vector{DTP}, Vector{DTP}}}(undef, _N_stages)
     Threads.@threads for i in 1:_N_stages
-        TMP[i] = RK4_M(rhs, quad, xk[:,i], uk[:,i], DT, M)
+        TMP[i] = RK4_M(rhs, quad, xk[:, i], uk[:, i], DT, M)
     end
-    
+
     q_out = sum(last.(TMP))
     x_out = reduce(hcat, first.(TMP))
     return x_out, q_out
 end
 
-function ODEsol_single(rhs, quad, x0::AbstractArray{DTP}, u::AbstractArray{DTP}, T = 12.0, M = 2, arg_N = 100) where DTP <: Number
-    DT = T/arg_N
+function ODEsol_single(rhs, quad, x0::AbstractArray{DTP}, u::AbstractArray{DTP}, T = 12.0, M = 2, arg_N = 100) where {DTP <: Number}
+    DT = T / arg_N
     traj = Vector{DTP}[x0]
-    Q = zeros(quad(x0,u))
+    Q = zeros(quad(x0, u))
     xk = x0
-    for i = 1:arg_N
-        xk, q = RK4_M(rhs, quad, xk, u[:,i], DT, M)
+    for i in 1:arg_N
+        xk, q = RK4_M(rhs, quad, xk, u[:, i], DT, M)
         push!(traj, xk)
         Q += q
     end
@@ -72,7 +72,7 @@ const N = 100
 const nx = 2
 const nu = 1
 const nq = 1
-_subscript(i::Integer) = (i |> digits |> reverse .|> dgt->Char(0x2080+dgt)) |> join
+_subscript(i::Integer) = (i |> digits |> reverse .|> dgt -> Char(0x2080 + dgt)) |> join
 
 vPreLayout = PreTupleBD[]
 cPreLayout = PreTupleBD[]
@@ -92,17 +92,17 @@ push!(controls, u0)
 c1 = BlockDescriptor{nlpMatching}(tag = :m₁, parent = matchings)
 push!(cPreLayout, (c1, nx))
 
-for i = 1:(N-1)
+for i in 1:(N - 1)
     global hk = BlockDescriptor{nlpHess}(parent = MSsys, tag = Symbol(:h, _subscript(i)))
     global xk = BlockDescriptor{nlpDependent}(parent = hk, tag = Symbol(:x, _subscript(i)))
     global uk = BlockDescriptor{nlpFree}(parent = hk, tag = Symbol(:u, _subscript(i)))
-    
+
     push!(vPreLayout, (hk, [(xk, nx), (uk, nu)]))
-    
+
     push!(states, xk)
     push!(controls, uk)
-    
-    global ck = BlockDescriptor{nlpMatching}(parent = matchings, tag = Symbol(:m, _subscript(i+1)))
+
+    global ck = BlockDescriptor{nlpMatching}(parent = matchings, tag = Symbol(:m, _subscript(i + 1)))
     push!(cPreLayout, (ck, nx))
 end
 
@@ -124,12 +124,12 @@ layout = NLPlayout(Layout(vPreLayout), Layout(cPreLayout))
 nVar = axlength(vAxis)
 nCon = axlength(cAxis)
 
-@test nVar == N*(nu + nx)
-@test nCon == N*nx
+@test nVar == N * (nu + nx)
+@test nCon == N * nx
 
-lotka_MS(x,u) = ODEsol_multi(lotka_rhs, lotka_quad, x, u, lotka_params[:t1] - lotka_params[:t0], 2)
-stateidx = splat(vcat)(states .|> st->collect(subrange(st, vAxis)))
-controlidx = splat(vcat)(controls .|> ctrl->collect(subrange(ctrl, vAxis)))
+lotka_MS(x, u) = ODEsol_multi(lotka_rhs, lotka_quad, x, u, lotka_params[:t1] - lotka_params[:t0], 2)
+stateidx = splat(vcat)(states .|> st -> collect(subrange(st, vAxis)))
+controlidx = splat(vcat)(controls .|> ctrl -> collect(subrange(ctrl, vAxis)))
 @test sort(vcat(stateidx, controlidx)) == Base.OneTo(nVar)
 
 function objective(arg_x)
@@ -137,8 +137,8 @@ function objective(arg_x)
         x0 = lotka_vparams[:x_init]
         x = hcat(x0, reshape(arg_x[_sidx], 2, :))
         u = reshape(arg_x[_cidx], 1, :)
-        
-        _, Q = lotka_MS(x[:,1:end-1], u)
+
+        _, Q = lotka_MS(x[:, 1:(end - 1)], u)
         return first(Q)
     end
 end
@@ -148,9 +148,9 @@ function shooting_constraints(arg_x)
         x0 = lotka_vparams[:x_init]
         x = hcat(x0, reshape(arg_x[_sidx], 2, :))
         u = reshape(arg_x[_cidx], 1, :)
-        
-        S, _ = lotka_MS(x[:, 1:end-1], u)
-        return collect(Iterators.flatten(x[:,2:end] - S))
+
+        S, _ = lotka_MS(x[:, 1:(end - 1)], u)
+        return collect(Iterators.flatten(x[:, 2:end] - S))
     end
 end
 
@@ -158,7 +158,7 @@ x_init = lotka_vparams[:x_init]
 x_start = ComponentArray(zeros(nVar), vAxis)
 # u_start = zeros(1,N)
 
-lb_var = ComponentArray(repeat([0.], nVar), vAxis)
+lb_var = ComponentArray(repeat([0.0], nVar), vAxis)
 ub_var = ComponentArray(repeat([Inf], nVar), vAxis)
 for state in states
     view(x_start, state)[:] = x_init
@@ -174,7 +174,7 @@ using ForwardDiff
 
 f = objective
 g = shooting_constraints
-grad_f = x->ForwardDiff.gradient(f, x)
+grad_f = x -> ForwardDiff.gradient(f, x)
 
 
 using SparseConnectivityTracer
@@ -191,8 +191,8 @@ x_start_vec = collect(x_start)
 jac_g_prep = prepare_jacobian(g, sparse_forward_backend, x_start_vec)
 jac_g0 = jacobian(g, jac_g_prep, sparse_forward_backend, x_start_vec)
 
-ROW = jac_g0.rowval .-1
-COLIND = jac_g0.colptr .-1
+ROW = jac_g0.rowval .- 1
+COLIND = jac_g0.colptr .- 1
 jac_gNZ(x) = jacobian(g, jac_g_prep, sparse_forward_backend, x).nzval
 
 
@@ -214,17 +214,18 @@ Opt_prob = OptimizationProblem(
 )
 
 
-Ipoptsol = solve(Opt_prob, Ipopt.Optimizer(),
-     tol = 1e-6,
-     constr_viol_tol = 1e-6,
-     hessian_approximation = "limited-memory",
-     max_iter = 300, # 165
+Ipoptsol = solve(
+    Opt_prob, Ipopt.Optimizer(),
+    tol = 1.0e-6,
+    constr_viol_tol = 1.0e-6,
+    hessian_approximation = "limited-memory",
+    max_iter = 300, # 165
 )
 
 
 jac_g0 = jacobian(g, sparse_forward_backend, x_start)
-ROW = jac_g0.rowval .-1
-COLIND = jac_g0.colptr .-1
+ROW = jac_g0.rowval .- 1
+COLIND = jac_g0.colptr .- 1
 
 jac_gNZ(x) = jacobian(g, sparse_forward_backend, x).nzval
 
@@ -234,7 +235,7 @@ partialCondenser = BlockSQP2.PartialCondenser(layout, 4)
 _blockIdx = hessBlockIndexZeroBased(layout)
 @test _blockIdx[1] == 0
 @test _blockIdx[2] == nu
-@test _blockIdx[3] == 2*nu + nx
+@test _blockIdx[3] == 2 * nu + nx
 @test _blockIdx[end] == nVar
 
 
@@ -276,7 +277,7 @@ BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
 x_opt = ComponentArray(x_opt, layout.vLayout.ax)
-@test isapprox(f(x_opt), 1.344408; atol = 1e-5)
+@test isapprox(f(x_opt), 1.344408; atol = 1.0e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
 
@@ -289,7 +290,7 @@ BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
 x_opt = ComponentArray(x_opt, layout.vLayout.ax)
-@test isapprox(f(x_opt), 1.344408; atol = 1e-5)
+@test isapprox(f(x_opt), 1.344408; atol = 1.0e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
 
@@ -299,7 +300,7 @@ BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_opt = BlockSQP2.get_primal_solution(meth)
 x_opt = ComponentArray(x_opt, layout.vLayout.ax)
-@test isapprox(f(x_opt), 1.344408; atol = 1e-5)
+@test isapprox(f(x_opt), 1.344408; atol = 1.0e-5)
 @test BlockSQP2.get_itCount(meth) < 30
 
 
@@ -309,7 +310,7 @@ ret = BlockSQP2.run!(meth, 200, 0)
 BlockSQP2.finish!(meth)
 x_partial = BlockSQP2.get_primal_solution(meth)
 @test BlockSQP2.is_success(ret)
-@test f(x_partial) ≈ f(x_opt) atol = 1e-5
+@test f(x_partial) ≈ f(x_opt) atol = 1.0e-5
 @test maximum(abs, g(x_partial)) ≤ opts.feas_tol
 
 

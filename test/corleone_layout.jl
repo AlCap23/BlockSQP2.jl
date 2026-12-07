@@ -27,10 +27,12 @@ using LuxCore, OrdinaryDiffEqTsit5, Random, SparseArrays, Test
 
     ev = EvaluationLayer(shooting, :gain, :(u₁(1.0)); gain = 3.0)
     ep, es = LuxCore.setup(MersenneTwister(1), ev)
-    prob_ev = CorleoneDynamicOptProblem(ev; ps = merge(ep, (; shooting = ps)),
-        st = merge(es, (; shooting = st)), lcons = -Inf, ucons = Inf)
-    @test hessBlockSizes(get_layout(prob_ev)) == [3, 3, 3, 1]
-    @test last(get_layout(prob_ev).vLayout.permutation) == 10
+    ep, es = merge(ep, (; shooting = ps)), merge(es, (; shooting = st))
+    prob_ev = CorleoneDynamicOptProblem(ev; ps = ep, st = es, lcons = -Inf, ucons = Inf)
+    eval_layout = get_layout(prob_ev)
+    @test hessBlockSizes(eval_layout) == [3, 3, 3, 1]
+    @test last(eval_layout.vLayout.permutation) == 10
+    @test get_layout(ev, ep, es; nuser = 1).vLayout.permutation == eval_layout.vLayout.permutation
 
     coupled = CorleoneDynamicOptProblem(shooting, :(p₁(0.1) * p₁(2.1)); ps, st)
     @test_throws ArgumentError get_layout(coupled)

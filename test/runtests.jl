@@ -5,7 +5,7 @@ using SafeTestsets
     @safetestset "Code quality (Aqua.jl)" begin
         using Aqua
         using BlockSQP2
-        Aqua.test_all(BlockSQP2; stale_deps = !BlockSQP2.is_dev_mode)
+        Aqua.test_all(BlockSQP2)
     end
     @safetestset "Rosenbrock" begin
         using BlockSQP2

@@ -1,7 +1,6 @@
 module NLPlayoutsCorleone
 
 using BlockSQP2.NLPlayouts
-using ComponentArrays: ComponentArray
 using Random: default_rng
 using SparseArrays: AbstractSparseMatrixCSC, nzrange, rowvals
 import Corleone
@@ -31,9 +30,7 @@ function NLPlayouts.get_preLayouts(layer::Shooting, ps, st; name = :shooting,
     constraints, _ = isnothing(nuser) ?
         Corleone.get_constraint_layout(layer, ps, st) :
         Corleone.get_constraint_layout(layer, ps, st; nuser)
-    if isnothing(hessian_pattern) && layer isa Corleone.EvaluationLayer && !isnothing(layer.sparsity)
-        hessian_pattern = layer.sparsity.hessian
-    end
+    isnothing(hessian_pattern) && (hessian_pattern = Corleone.get_hessian_pattern(layer))
     return prelayouts(layer, ps, st, constraints, name, hessian_pattern)
 end
 
@@ -45,32 +42,20 @@ end
 function NLPlayouts.get_preLayouts(prob::Corleone.CorleoneDynamicOptProblem{<:Shooting};
         name = :shooting, hessian_pattern = nothing)
     constraints, _ = Corleone.get_constraint_layout(prob)
-    if isnothing(hessian_pattern)
-        layer = prob.layer
-        hessian_pattern = if layer isa Corleone.EvaluationLayer && !isnothing(layer.sparsity)
-            layer.sparsity.hessian
-        else
-            Corleone.lagrangian_hessian_sparsity(prob)
-        end
-    end
-    return prelayouts(prob.layer, prob.ps, prob.st, constraints, name, hessian_pattern)
+    layer, ps, st = Corleone.get_layout_inputs(prob)
+    isnothing(hessian_pattern) && (hessian_pattern = Corleone.get_hessian_pattern(prob))
+    return prelayouts(layer, ps, st, constraints, name, hessian_pattern)
 end
 
 function prelayouts(layer, ps, st, constraints, name, pattern)
-    ids = Corleone.layout_parameter_indices(ps)
-    shooting, shooting_ids, shooting_st = Corleone.shooting_components(layer, ids, st)
-    stages, _ = Corleone.shooting_layout(shooting, shooting_ids, shooting_st)
-    transformed = Corleone.transformed_state_columns(shooting, shooting_ids, shooting_st)
+    (; shooting, evaluation, transformed, nvariables) = Corleone.get_variable_layout(layer, ps, st)
     columns = Vector{Int}[]
-    variables, matches, ordinary = shooting_blocks(stages, constraints.state, name, columns, transformed)
-    if layer isa Corleone.EvaluationLayer
-        evaluation = collect(ComponentArray(ids.evaluation))
-        if !isempty(evaluation)
-            push!(columns, evaluation)
-            push!(variables, (BlockDescriptor{nlpHess}(tag = Symbol(name, :_evaluation)), evaluation))
-        end
+    variables, matches, ordinary = shooting_blocks(shooting, constraints.state, name, columns, transformed)
+    if !isempty(evaluation)
+        push!(columns, evaluation)
+        push!(variables, (BlockDescriptor{nlpHess}(tag = Symbol(name, :_evaluation)), evaluation))
     end
-    check_variable_partition(pattern, length(ComponentArray(ps)), columns)
+    check_variable_partition(pattern, nvariables, columns)
     constraint_blocks = Blocks()
     if !isempty(constraints.user) || (isempty(matches) && isempty(ordinary) && isempty(constraints.parameter))
         push!(constraint_blocks, (BlockDescriptor{nlpConstraints}(tag = Symbol(name, :_user)), constraints.user))
@@ -138,7 +123,8 @@ reads earlier shooting intervals can violate this requirement.
 function NLPlayouts.get_preLayouts(prob::Corleone.CorleoneDynamicOptProblem{<:Corleone.Stages};
         name = :multistage, hessian_pattern = nothing)
     constraints, _ = Corleone.get_constraint_layout(prob)
-    return multistage_prelayouts(prob.layer, prob.ps, prob.st, constraints, name, hessian_pattern)
+    stages, ps, st = Corleone.get_layout_inputs(prob)
+    return multistage_prelayouts(stages, ps, st, constraints, name, hessian_pattern)
 end
 
 function NLPlayouts.get_preLayouts(stages::Corleone.Stages, ps, st;
@@ -148,26 +134,25 @@ function NLPlayouts.get_preLayouts(stages::Corleone.Stages, ps, st;
 end
 
 function multistage_prelayouts(stages, ps, st, constraints, name, pattern)
-    groups, _ = Corleone.get_shooting_layout(stages, ps, st)
+    (; shooting, transformed, nvariables) = Corleone.get_variable_layout(stages, ps, st)
     lower, upper = Corleone.linkage_constraint_bounds(stages)
     lower == upper && all(isfinite, lower) ||
         throw(ArgumentError("StageLinkage constraints must have finite equality bounds for condensing."))
-    transformed = Corleone.transformed_state_columns(stages, Corleone.layout_parameter_indices(ps), st)
     columns = Vector{Int}[]
     phases, matching_rows, ordinary = Blocks(), Blocks(), Blocks()
-    multiple = length(groups) > 1
+    multiple = length(shooting) > 1
     matchings = multiple ? BlockDescriptor{nlpMultiStageMatchings}(tag = Symbol(name, :_matchings)) : nothing
     system = multiple ? BlockDescriptor{nlpMultiStage}(; tag = name, matchings) : nothing
     add_constraints!(ordinary, Symbol(name, :_user), constraints.user)
-    for key in keys(groups)
+    for key in keys(shooting)
         group_name = Symbol(name, :_, key)
         linkage = constraints.linkage[key]
-        if key != first(keys(groups))
+        if key != first(keys(shooting))
             isempty(linkage) && throw(ArgumentError("StageLinkage before $key must supply an interface state."))
             match = BlockDescriptor{nlpMultiStageMatching}(parent = matchings, tag = Symbol(group_name, :_linkage))
             push!(matching_rows, (match, linkage))
         end
-        variables, matches, remaining = shooting_blocks(groups[key], constraints.state[key], group_name,
+        variables, matches, remaining = shooting_blocks(shooting[key], constraints.state[key], group_name,
             columns, transformed; parent = system, matching_parent = matchings, linkage)
         append!(phases, variables)
         append!(matching_rows, matches)
@@ -175,7 +160,7 @@ function multistage_prelayouts(stages, ps, st, constraints, name, pattern)
         add_constraints!(ordinary, Symbol(group_name, :_parameter_matches), constraints.parameter_matches[key])
     end
     add_constraints!(ordinary, Symbol(name, :_parameter), constraints.parameter)
-    check_variable_partition(pattern, length(ComponentArray(ps)), columns)
+    check_variable_partition(pattern, nvariables, columns)
     if multiple
         phases = Blocks([(system, phases)])
         matching_rows = Blocks([(matchings, matching_rows)])

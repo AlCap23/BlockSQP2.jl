@@ -34,58 +34,21 @@ function create_condenser_args(layout::NLPlayout; split_policy::Symbol = :global
 
     variable_blocks = simple_blocks(variables)
     constraint_blocks = unique([something(condenser_constraint_block(block), block)
-        for block in simple_blocks(constraints)])
+        for block in simple_blocks(constraints) if sublength(block, constraints) > 0])
     hessians = sort_blocks!(blocks_of_type(nlpHess, variables), variables)
     blocks = create_vblocks(layout)
     targets = condensing_target[]
-    # A zero-width free block separates consecutive dependent-only intervals
-    # for the native scanner, which recognizes intervals by the alternating flags.
-    separators = BitSet()
     for system in systems
-        stages = filter(block -> has_parent(block, system), hessians)
-        nlinks = length(stages) - 1
-        nlinks > 0 || continue
         matching_group = system.attr[:matchings]
-        matching_indices = findall(block -> has_parent(block, matching_group), constraint_blocks)
-        length(matching_indices) == nlinks && last(matching_indices) - first(matching_indices) + 1 == nlinks ||
-            throw(ArgumentError("Condensing target $(system.tag) needs one contiguous matching block per shooting boundary."))
-
+        first_matching = findfirst(block -> has_parent(block, matching_group), constraint_blocks)
+        isnothing(first_matching) && continue
+        last_matching = findlast(block -> has_parent(block, matching_group), constraint_blocks)
         first_variable = findfirst(block -> has_parent(block, system), variable_blocks)
         last_variable = findlast(block -> has_parent(block, system), variable_blocks)
-        for (i, stage) in enumerate(stages)
-            leaves = findall(block -> block == stage || has_parent(block, stage), variable_blocks)
-            stage_blocks = view(blocks, leaves)
-            first_free = findfirst(block -> !block.dependent, stage_blocks)
-            last_dependent = isnothing(first_free) ? length(leaves) : first_free - 1
-            all(block -> !block.dependent, stage_blocks[(last_dependent + 1):end]) ||
-                throw(ArgumentError("Dependent variables must precede free variables in $(stage.tag)."))
-            if i > 1
-                matching = constraint_blocks[matching_indices[i - 1]]
-                ndep = sum(block -> block.size, stage_blocks[1:last_dependent]; init = 0)
-                ndep > 0 && ndep == sublength(matching, constraints) ||
-                    throw(ArgumentError("Matching $(matching.tag) does not match the dependent variables of $(stage.tag)."))
-            end
-            if isnothing(first_free) && i < length(stages)
-                push!(separators, last(leaves))
-            end
-        end
-        push!(targets, condensing_target(nlinks, first_variable - 1, last_variable,
-            first(matching_indices) - 1, last(matching_indices)))
+        push!(targets, condensing_target(last_matching - first_matching + 1, first_variable - 1, last_variable,
+            first_matching - 1, last_matching))
     end
     isempty(targets) && return (nothing,)
-
-    if !isempty(separators)
-        native_blocks = vblock[]
-        offsets = zeros(Int, length(blocks) + 1)
-        for (i, block) in enumerate(blocks)
-            push!(native_blocks, block)
-            i in separators && push!(native_blocks, vblock(0, false, false))
-            offsets[i + 1] = length(native_blocks)
-        end
-        blocks = native_blocks
-        targets = [condensing_target(target.n_stages, offsets[target.vblock_start + 1],
-            offsets[target.vblock_end + 1], target.cblock_start, target.cblock_end) for target in targets]
-    end
     cblocks = [cblock(sublength(block, constraints)) for block in constraint_blocks]
     hsizes = [sublength(block, variables) for block in hessians]
     return blocks, cblocks, hsizes, targets

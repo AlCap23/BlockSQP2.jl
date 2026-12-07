@@ -19,7 +19,9 @@
         |...Free
     
     The dependent and free sections may have further sublayouts, marking
-    e.g. controls and parameters.
+    e.g. controls and parameters. The first interval has a Free section
+    and may have a preceding Dependent section for a stage transition.
+    Each later interval has both sections. A Free section may have size zero.
     In addition, it must have an attribute :matchings referring to a 
     Matchings constraint block. Its k-th child matches the dependent
     variables of interval k+1 to the previous interval.
@@ -36,6 +38,27 @@ function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: ShootingStages
     return BlockDescriptor{Btype{ShootingStages}}(; kwargs...)
 end
 
+function dependent_hessian_section(hessian, sections)
+    @assert length(sections) == 2 && blocktypeof(first(sections)) <: Dependent && blocktypeof(last(sections)) <: Free "Hessian block $(hessian.tag) must have a Dependent block followed by a Free block, which may have size zero"
+    return first(sections)
+end
+
+function assert_initial_hessian(hessian, variables::Layout)
+    sections = subblocks(hessian, variables)
+    if length(sections) <= 1
+        @assert length(sections) == 1 && blocktypeof(only(sections)) <: Free "Initial Hessian block $(hessian.tag) must have a Free section"
+    else
+        dependent_hessian_section(hessian, sections)
+    end
+    return nothing
+end
+
+function assert_dependent_hessian(hessian, matching, layout::NLPlayout)
+    dependent = dependent_hessian_section(hessian, subblocks(hessian, layout.vLayout))
+    @assert 0 < sublength(dependent, layout.vLayout) == sublength(matching, layout.cLayout) "Matching $(matching.tag) must have the same positive size as the Dependent block of $(hessian.tag)"
+    return nothing
+end
+
 
 function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where B <: ShootingStages
     #a) Direct subblocks must be Hessian blocks
@@ -46,13 +69,10 @@ function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where B <: Sho
     MTC = BD.attr[:matchings]
     Mchildren = subblocks(MTC, layout.cLayout)
     @assert (length(Mchildren) == length(Hchildren) - 1) "Number matching conditions does not match number of shooting stages"
+    assert_initial_hessian(first(Hchildren), layout.vLayout)
     
-    #c) Hessian blocks except the first and the last must have a Free and a Dependent subblock
-    #d) The size of the n-th matching subblock must match the size of the n-th dependent subblock
-    for i in eachindex(Hchildren)[2:end]
-        DFchildren = subblocks(Hchildren[i], layout.vLayout)
-        @assert (length(DFchildren) == 2 && blocktypeof(first(DFchildren)) == Dependent && blocktypeof(last(DFchildren)) == Free) "Every Hessian block of a ShootingStages after the first must have exactly two subblocks (Free and Dependent)"
-        @assert (length(subrange(first(DFchildren), layout.vLayout)) == length(subrange(Mchildren[i-1], layout.cLayout))) "Output dimension of matching $(i-1) does not match size of associated dependent variable block (block $i)"
+    for (hessian, matching) in zip(Iterators.drop(Hchildren, 1), Mchildren)
+        assert_dependent_hessian(hessian, matching, layout)
     end
     
     return nothing

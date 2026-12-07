@@ -8,7 +8,9 @@ MultiStage.
 It must have an attribute "matchings" referring to a constraint block of 
 blocktype MultiStageMatchings. Its children follow stage order, with a
 MultiStageMatching before each stage after the first and the matching group
-of each ShootingStages or nested MultiStage child in its corresponding position."""
+of each ShootingStages or nested MultiStage child in its corresponding position.
+Each stage starts with a Hessian block containing a Free section and, where
+there is an incoming stage matching, a preceding Dependent section."""
 abstract type MultiStage <: Variables end
 function BlockDescriptor{arg_T}(; kwargs...) where arg_T <: MultiStage
     @assert :matchings in keys(kwargs) && blocktypeof(kwargs[:matchings]) <: MultiStageMatchings
@@ -54,10 +56,10 @@ function assert_Layout(BD::BlockDescriptor{B}, layout::NLPlayout) where {B <: Mu
                 hessian = first_subblock(hessian, variables)
             end
             @assert blocktypeof(hessian) <: Hess "Expected an initial Hessian block for stage $i"
-            sections = subblocks(hessian, variables)
-            @assert !isempty(sections) && blocktypeof(first(sections)) <: Dependent "Stage $i must start with dependent variables"
-            @assert sublength(first(sections), variables) == sublength(matching, constraints) "Stage matching dimension does not match the initial dependent variables of stage $i"
+            assert_dependent_hessian(hessian, matching, layout)
             next_match += 1
+        elseif blocktypeof(stage) <: Hess
+            assert_initial_hessian(stage, variables)
         end
         if blocktypeof(stage) <: Union{ShootingStages, MultiStage}
             @assert next_match <= length(ordered_matches) && ordered_matches[next_match] == stage.attr[:matchings] "Expected the matching group of stage $i"

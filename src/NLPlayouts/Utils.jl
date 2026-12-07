@@ -94,8 +94,11 @@ function Base.view(collection::ComponentArray, @nospecialize(ind::BlockDescripto
 end
 
 
+axkeys(ax::AbstractAxis) = collect(Symbol, keys(ax))
+axkeys(::AbstractAxis{nothing}) = Symbol[]
+
 function subkeys(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
-    return ax[blk].ax |> keys |> collect
+    return axkeys(ax[blk].ax)
 end
 function subrange(@nospecialize(blk::BlockDescriptor), ax::AbstractAxis)
     return !isnothing(blk.parent) ? subrange(blk.parent, ax)[ax[blk].idx] : ax[blk].idx

@@ -97,9 +97,7 @@ function prelayouts(layer, ps, st, constraints, name, pattern)
             dependent = BlockDescriptor{nlpDependent}(tag = Symbol(name, :_dependent_, k), parent = hess)
             push!(blocks, (dependent, dep))
         end
-        if !isempty(free) || k == 1 || k < length(stages)
-            push!(blocks, (BlockDescriptor{nlpFree}(tag = Symbol(name, :_free_, k), parent = hess), free))
-        end
+        push!(blocks, (BlockDescriptor{nlpFree}(tag = Symbol(name, :_free_, k), parent = hess), free))
         for (_, columns) in blocks, column in columns
             iszero(stage_of[column]) || throw(ArgumentError("Variable $column occurs in multiple shooting intervals. Split shared parameter intervals before building a stage layout."))
             stage_of[column] = k

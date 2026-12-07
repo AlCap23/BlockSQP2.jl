@@ -59,7 +59,8 @@ lt32 = [(H32, [(D32, 2), (F32, 1)])]
 M32 = BlockDescriptor{nlpMatching}(tag = :M32, parent = MTC2)
 H42 = BlockDescriptor{nlpHess}(tag = :H42, parent = MS2)
 D42 = BlockDescriptor{nlpDependent}(tag = :D42, parent = H42)
-lt42 = [(H42, [(D42, 2)])]
+F42 = BlockDescriptor{nlpFree}(tag = :F42, parent = H42)
+lt42 = [(H42, [(D42, 2), (F42, 0)])]
 
 
 MSL2 = [(MS2, reduce(append!, (lt12, lt22, lt32, lt42); init = Tuple{BlockDescriptor, AbstractVector}[]))]

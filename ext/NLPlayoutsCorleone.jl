@@ -1,94 +1,206 @@
 module NLPlayoutsCorleone
-using LuxCore
-using Corleone
+
 using BlockSQP2.NLPlayouts
+using Random: default_rng
+using SparseArrays: AbstractSparseMatrixCSC, nzrange, rowvals
+import Corleone
+import LuxCore
 
-# @info "Loading Corleone.jl extension for BlockSQP2.NLPlayouts..." 
+const Shooting = Union{Corleone.ShootingLayer, Corleone.EvaluationLayer}
+const Blocks = Vector{Tuple{BlockDescriptor, AbstractVector}}
+const CorleoneLayout = Union{Shooting, Corleone.Stages}
+NLPlayouts.variable_ordering(::Union{CorleoneLayout, Corleone.CorleoneDynamicOptProblem{<:CorleoneLayout}}) =
+    NLPlayouts.Ordering.stages
 
-#Prefixes: s - states, p - paramters, c - controls
-#Suffixes: B - BlockDescriptor, L - Layout (::TupleBD[]), SUB - Sublayout (::TupleBD)
-function NLPlayouts.get_preLayouts(shooting::SingleShootingLayer,
-                    ps=LuxCore.initialparameters(Random.default_rng(), shooting),
-                    st=LuxCore.initialstates(Random.default_rng(), shooting);
-                    name = Symbol(gensym(), :_SingleShooting))
-    hessB = BlockDescriptor{nlpHess}(tag = Symbol(name, "_hess"))      
-        statesB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_states"), parent = hessB)
-        paramB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_param"), parent = hessB)
-        controlB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_control"), parent = hessB)
-    
-    statesparamcontrolL = TupleBD[(statesB, length(ps[:u0])), (paramB, length(ps[:p])), (controlB, length(ps[:controls]))]
-    return TupleBD[(hessB, statesparamcontrolL)], TupleBD[]
+"""
+    get_preLayouts(layer, ps, st; name=:shooting, nuser, hessian_pattern)
+    get_preLayouts(prob::CorleoneDynamicOptProblem; name=:shooting, hessian_pattern)
+
+Build stage-ordered blocks with one-based indices into Corleone's original
+variable and constraint vectors. Boundary state matches are the elimination
+targets. Interior resets, parameter matches and user constraints stay ordinary
+constraints. The layer form describes shooting structure; callers adding their
+own objectives or constraints must ensure their curvature is stage-local.
+The prepared problem form checks Corleone's structural Lagrangian Hessian.
+Supply a tighter structural `hessian_pattern` in original coordinates when
+Corleone conservatively couples stages (for example for a linear callback).
+"""
+function NLPlayouts.get_preLayouts(
+        layer::Shooting, ps, st; name = :shooting,
+        nuser = nothing, hessian_pattern = nothing
+    )
+    constraints, _ = isnothing(nuser) ?
+        Corleone.get_constraint_layout(layer, ps, st) :
+        Corleone.get_constraint_layout(layer, ps, st; nuser)
+    isnothing(hessian_pattern) && (hessian_pattern = Corleone.get_hessian_pattern(layer))
+    return prelayouts(layer, ps, st, constraints, name, hessian_pattern)
 end
 
+function NLPlayouts.get_preLayouts(layer::CorleoneLayout; kwargs...)
+    ps, st = LuxCore.setup(default_rng(), layer)
+    return get_preLayouts(layer, ps, st; kwargs...)
+end
 
-function NLPlayouts.get_preLayouts(shooting::MultipleShootingLayer,
-                    ps=LuxCore.initialparameters(Random.default_rng(), shooting),
-                    st=LuxCore.initialstates(Random.default_rng(), shooting);
-                    name = Symbol(gensym(), :_MultipleShooting))
-    sMatchingsL = TupleBD[]
-    pMatchingsL = TupleBD[]
-    cMatchingsL = TupleBD[]
-    
-    sMatchingsB = BlockDescriptor{nlpMatchings}(tag = Symbol(name, "_stateMatchings"))
-    pMatchingsB = BlockDescriptor{nlpMatchings}(tag = Symbol(name, "_parameterMatchings"))
-    #Control matching are not supported yet as they may be partial
-    cMatchingsB = BlockDescriptor{nlpConstraints}(tag = Symbol(name, "_controlMatchings"))
-    
-    shootingSystemB = BlockDescriptor{nlpMultipleShootingDF}(tag = name, matchings = sMatchingsB)    
-    hessL = TupleBD[]
-    
-    traj, st = shooting(nothing, ps, st)
-    CRL_matching_layout = traj.shooting
-    # Assume Matchings to be ordered according to states-parameters-controls as 
-    # (hopefully) returned by Corleone.get_shooting_constraints
-    
-    #First interval: No dependent section, layout according to indentation
-    hessB = BlockDescriptor{nlpHess}(tag = Symbol(name, "_hess_1"), parent = shootingSystemB)
-        freeB = BlockDescriptor{nlpMSfree}(tag = Symbol(name, "_free_1"), parent = hessB)
-            statesB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_u0_1"), parent = freeB)
-            paramB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_p_1"), parent = freeB)
-            controlB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_control_1"), parent = freeB)
-    #
-    p1 = first(ps)
-    hessLsub = (hessB, TupleBD[(freeB, [(statesB, length(p1[:u0])), 
-                                        (paramB, length(p1[:p])), 
-                                        (controlB, length(p1[:controls]))] )] )
-    push!(hessL, hessLsub)
-    sMatching_input = [freeB]
-    
-    for (k, interval) in Iterators.drop(enumerate(keys(ps)), 1)
-        # a) Matching conditions to previous shooting interval
-        sMatchingB = BlockDescriptor{nlpMatching}(tag = Symbol(name, "_stateMatching_$(k)"), parent = sMatchingsB, input = sMatching_input)
-        pMatchingB = BlockDescriptor{nlpMatching}(tag = Symbol(name, "_paramterMatching_$(k)"), parent = pMatchingsB, input = [paramB])
-        # Control matchings are not supported yet
-        cMatchingB = BlockDescriptor{nlpConstraints}(tag = Symbol(name, "_controlMatching_$(k)"), parent = cMatchingsB)
-        
-        CRL_mtc_k = CRL_matching_layout[interval]
-        push!(sMatchingsL, (sMatchingB, length(CRL_mtc_k[:u0])))
-        push!(pMatchingsL, (pMatchingB, length(CRL_mtc_k[:p])))
-        push!(cMatchingsL, (cMatchingB, length(CRL_mtc_k[:controls])))
-        
-        #b) Stage-local variables
-        hessB = BlockDescriptor{nlpHess}(tag = Symbol(name, "_hess_$(k)"), parent = shootingSystemB)        
-            depB = BlockDescriptor{nlpMSdependent}(tag = Symbol(name, "_dep_$(k)"), parent = hessB, matching = sMatchingB)
-                statesB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_states_$(k)"), parent = depB)
-            freeB = BlockDescriptor{nlpMSfree}(tag = Symbol(name, "_free_$(k)"), parent = hessB)
-                paramB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_param_$(k)"), parent = freeB, matching = pMatchingB)
-                controlB = BlockDescriptor{nlpVariables}(tag = Symbol(name, "_control_$(k)"), parent = freeB)
-        
-        ps_k = ps[interval]
-        statesL = TupleBD[(statesB, length(ps_k[:u0]))]
-        paramcontrolL = TupleBD[(paramB, length(ps_k[:p])), (controlB, length(ps_k[:controls]))]
-        hessLsub = (hessB, TupleBD[(depB, statesL), (freeB, paramcontrolL)])
-        push!(hessL, hessLsub)
-        sMatching_input = [depB, freeB]
+function NLPlayouts.get_preLayouts(
+        prob::Corleone.CorleoneDynamicOptProblem{<:Shooting};
+        name = :shooting, hessian_pattern = nothing
+    )
+    constraints, _ = Corleone.get_constraint_layout(prob)
+    layer, ps, st = Corleone.get_layout_inputs(prob)
+    isnothing(hessian_pattern) && (hessian_pattern = Corleone.get_hessian_pattern(prob))
+    return prelayouts(layer, ps, st, constraints, name, hessian_pattern)
+end
+
+function prelayouts(layer, ps, st, constraints, name, pattern)
+    (; shooting, evaluation, transformed, nvariables) = Corleone.get_variable_layout(layer, ps, st)
+    columns = Vector{Int}[]
+    variables, matches, ordinary = shooting_blocks(shooting, constraints.state, name, columns, transformed)
+    if !isempty(evaluation)
+        push!(columns, evaluation)
+        push!(variables, (BlockDescriptor{nlpHess}(tag = Symbol(name, :_evaluation)), evaluation))
     end
-    shootingSystemL = TupleBD[(shootingSystemB, hessL)]
-    matchingsL = TupleBD[(sMatchingsB, sMatchingsL), (pMatchingsB, pMatchingsL), (cMatchingsB, cMatchingsL)]
-    
-    return shootingSystemL, matchingsL
+    check_variable_partition(pattern, nvariables, columns)
+    constraint_blocks = Blocks()
+    if !isempty(constraints.user) || (isempty(matches) && isempty(ordinary) && isempty(constraints.parameter))
+        push!(constraint_blocks, (BlockDescriptor{nlpConstraints}(tag = Symbol(name, :_user)), constraints.user))
+    end
+    append!(constraint_blocks, matches, ordinary)
+    add_constraints!(constraint_blocks, Symbol(name, :_parameter_matches), constraints.parameter)
+    return variables, constraint_blocks
 end
 
+function add_constraints!(blocks, tag, rows)
+    isempty(rows) || push!(blocks, (BlockDescriptor{nlpConstraints}(; tag), rows))
+    return nothing
+end
 
+function shooting_blocks(
+        stages, rows, name, columns, transformed;
+        parent = nothing, matching_parent = nothing, linkage = 1:0
+    )
+    keys(stages) == keys(rows) || throw(ArgumentError("Variable and constraint shooting intervals differ."))
+    multiple = length(stages) > 1
+    matches = BlockDescriptor{nlpMatchings}(tag = Symbol(name, :_matchings), parent = matching_parent)
+    system = multiple ? BlockDescriptor{nlpShootingStages}(; tag = name, parent, matchings = matches) : parent
+    hessians, matching_rows, ordinary = Blocks(), Blocks(), Blocks()
+    for (k, interval) in enumerate(keys(stages))
+        (; u0, p) = stages[interval]
+        matching = k == 1 ? linkage : rows[interval].u0
+        dep, free = k == 1 && isempty(linkage) ? (Int[], vcat(u0, p)) : (u0, p)
+        length(dep) == length(matching) ||
+            throw(DimensionMismatch("State matching rows and dependent variables differ at $interval."))
+        isdisjoint(dep, transformed) ||
+            throw(ArgumentError("State elimination requires identity coordinates for dependent states at $interval."))
+        if k > 1
+            isempty(dep) && throw(ArgumentError("Interval $interval has no state matching rows to condense."))
+            match = BlockDescriptor{nlpMatching}(tag = Symbol(name, :_match_, k), parent = matches)
+            push!(matching_rows, (match, matching))
+        end
+        hessian = BlockDescriptor{nlpHess}(tag = Symbol(name, :_, interval), parent = system)
+        blocks = Blocks()
+        if !isempty(dep)
+            dependent = BlockDescriptor{nlpDependent}(tag = Symbol(name, :_dependent_, k), parent = hessian)
+            push!(blocks, (dependent, dep))
+        end
+        push!(blocks, (BlockDescriptor{nlpFree}(tag = Symbol(name, :_free_, k), parent = hessian), free))
+        push!(columns, vcat(dep, free))
+        push!(hessians, (hessian, blocks))
+        add_constraints!(ordinary, Symbol(name, :_interior_, k), rows[interval].interior)
+    end
+    variables = multiple ? Blocks([(system, hessians)]) : hessians
+    matchings = multiple ? Blocks([(matches, matching_rows)]) : Blocks()
+    return variables, matchings, ordinary
+end
 
-end #NLPlayoutsCorleone
+"""
+    get_preLayouts(stages::Corleone.Stages, ps, st; name=:multistage, nuser=0, nparameter=0, hessian_pattern)
+    get_preLayouts(prob::CorleoneDynamicOptProblem{<:Corleone.Stages}; name=:multistage, hessian_pattern)
+
+Build a layout from Corleone's multistage shooting and constraint layouts.
+A `StageTransition` merges adjacent shooting intervals. An equality-constrained
+`StageLinkage` starts a new shooting system with a dependent interface state.
+For a bare container, `nuser` and `nparameter` count flattened user constraint
+rows. A prepared problem supplies these counts automatically.
+
+Supply a sparse `hessian_pattern` in original packed coordinates to check
+that curvature stays within the resulting Hessian blocks. A transition that
+reads earlier shooting intervals can violate this requirement.
+"""
+function NLPlayouts.get_preLayouts(
+        prob::Corleone.CorleoneDynamicOptProblem{<:Corleone.Stages};
+        name = :multistage, hessian_pattern = nothing
+    )
+    constraints, _ = Corleone.get_constraint_layout(prob)
+    stages, ps, st = Corleone.get_layout_inputs(prob)
+    return multistage_prelayouts(stages, ps, st, constraints, name, hessian_pattern)
+end
+
+function NLPlayouts.get_preLayouts(
+        stages::Corleone.Stages, ps, st;
+        name = :multistage, nuser::Integer = 0, nparameter::Integer = 0, hessian_pattern = nothing
+    )
+    constraints, _ = Corleone.get_constraint_layout(stages, ps, st; nuser, nparameter)
+    return multistage_prelayouts(stages, ps, st, constraints, name, hessian_pattern)
+end
+
+function multistage_prelayouts(stages, ps, st, constraints, name, pattern)
+    (; shooting, transformed, nvariables) = Corleone.get_variable_layout(stages, ps, st)
+    lower, upper = Corleone.linkage_constraint_bounds(stages)
+    lower == upper && all(isfinite, lower) ||
+        throw(ArgumentError("StageLinkage constraints must have finite equality bounds for condensing."))
+    columns = Vector{Int}[]
+    phases, matching_rows, ordinary = Blocks(), Blocks(), Blocks()
+    multiple = length(shooting) > 1
+    matchings = multiple ? BlockDescriptor{nlpMultiStageMatchings}(tag = Symbol(name, :_matchings)) : nothing
+    system = multiple ? BlockDescriptor{nlpMultiStage}(; tag = name, matchings) : nothing
+    add_constraints!(ordinary, Symbol(name, :_user), constraints.user)
+    for key in keys(shooting)
+        group_name = Symbol(name, :_, key)
+        linkage = constraints.linkage[key]
+        if key != first(keys(shooting))
+            isempty(linkage) && throw(ArgumentError("StageLinkage before $key must supply an interface state."))
+            match = BlockDescriptor{nlpMultiStageMatching}(parent = matchings, tag = Symbol(group_name, :_linkage))
+            push!(matching_rows, (match, linkage))
+        end
+        variables, matches, remaining = shooting_blocks(
+            shooting[key], constraints.state[key], group_name,
+            columns, transformed; parent = system, matching_parent = matchings, linkage
+        )
+        append!(phases, variables)
+        append!(matching_rows, matches)
+        append!(ordinary, remaining)
+        add_constraints!(ordinary, Symbol(group_name, :_parameter_matches), constraints.parameter_matches[key])
+    end
+    add_constraints!(ordinary, Symbol(name, :_parameter), constraints.parameter)
+    check_variable_partition(pattern, nvariables, columns)
+    if multiple
+        phases = Blocks([(system, phases)])
+        matching_rows = Blocks([(matchings, matching_rows)])
+    end
+    isempty(matching_rows) && isempty(ordinary) &&
+        push!(ordinary, (BlockDescriptor{nlpConstraints}(tag = Symbol(name, :_user)), constraints.user))
+    return phases, append!(matching_rows, ordinary)
+end
+
+function check_variable_partition(pattern, n, columns)
+    stage_of = zeros(Int, n)
+    for (stage, block) in enumerate(columns), column in block
+        iszero(stage_of[column]) ||
+            throw(ArgumentError("Variable $column occurs in multiple shooting intervals. Split shared parameter intervals before building a stage layout."))
+        stage_of[column] = stage
+    end
+    all(!iszero, stage_of) || throw(ArgumentError("The shooting schedule leaves packed variables outside all intervals."))
+    return isnothing(pattern) || check_hessian(pattern, stage_of)
+end
+
+function check_hessian(pattern::AbstractSparseMatrixCSC, stage_of)
+    n = length(stage_of)
+    size(pattern) == (n, n) || throw(DimensionMismatch("Expected a $n by $n structural Lagrangian Hessian."))
+    for j in axes(pattern, 2), p in nzrange(pattern, j)
+        i = rowvals(pattern)[p]
+        stage_of[i] == stage_of[j] || throw(ArgumentError("Hessian pattern couples variables $i and $j across blocks. A stage-block Hessian requires stage-local curvature."))
+    end
+    return
+end
+
+end

@@ -1,6 +1,6 @@
 using OptimalControlBenchmarks
 using BlockSQP2
-from BlockSQP2.NLPlayouts import get_layout
+import BlockSQP2.NLPlayouts: get_layout
 
 function solve_with_corleone(benchmark, optimizer::BlockSQP2.Optimizer, grids, plot_res = true)
 
@@ -26,9 +26,9 @@ function solve_with_corleone(benchmark, optimizer::BlockSQP2.Optimizer, grids, p
         algorithm = Tsit5(),
         shooting = shooting_grid
     )
-    
+
     layout = get_layout(dynopt.layer)
-    
+
     optprob = OptimizationProblem(
         dynopt,
         AutoForwardDiff(),

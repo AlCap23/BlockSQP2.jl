@@ -1,56 +1,92 @@
 using .NLPlayouts
 
 """
-Create vblocks (variable block information) for blockSQP, not to be confused with NLPlayout.vBlocks, NLPlayouts.simple_vBlockes etc.
+Create vblocks (variable block information) for blockSQP on the C++ side.
 """
-function create_vblocks(struc::NLPlayout)
-    return simple_vBlocks(struc) .|> x -> vblock(length(struc.vLayout[x]), has_parent_type(x, nlpMSdependent), false)
+function create_vblocks(nlpLayout::NLPlayout)
+    return simple_blocks(nlpLayout.vLayout) .|> blk -> vblock(sublength(blk, nlpLayout.vLayout), has_parent_type(blk, nlpDependent), false)
 end
 
-function create_condenser_args(struc::NLPlayout)
-    Dtargets = filter(x->(blocktypeof(x) <: nlpMultipleShootingDF), struc.vBlocks)
-    if length(Dtargets) == 0
-        return (nothing,)
+# Native condensing consumes one constraint block per matching, even when
+# that matching describes its rows using several child blocks.
+function condenser_constraint_block(block)
+    while !isnothing(block)
+        blocktypeof(block) <: Union{nlpMatching, nlpMultiStageMatching} && return block
+        block = block.parent
     end
-    
-    Dmatchings = [DT.attr[:matchings] for DT in Dtargets]
-    
-    cBlocks = simple_cBlocks(struc)
-    vBlocks = simple_vBlocks(struc)
-    hBlocks = hessBlocks(struc)
-    
-    vblocks_args = [(size = length(struc.vLayout[x].idx), dependent = [false], bounds_implicit = [false]) for x in vBlocks]
-    
-    cblocks = cBlocks .|> x -> cblock(length(struc.cLayout[x].idx))
-    
-    hsizes = hBlocks .|> x-> length(struc.vLayout[x].idx)
-    
+    return nothing
+end
+
+function create_condenser_args(layout::NLPlayout; split_policy::Symbol = :global)
+    split_policy in (:global, :subsystems) ||
+        throw(ArgumentError("split_policy must be :global or :subsystems."))
+    variables, constraints = layout.vLayout, layout.cLayout
+    systems = if split_policy === :subsystems
+        blocks_of_type(nlpShootingStages, variables)
+    else
+        filter(variables.blocks) do block
+            blocktypeof(block) <: Union{nlpShootingStages, nlpMultiStage} &&
+                (isnothing(block.parent) || !has_parent_subtype(block.parent, nlpMultiStage))
+        end |> collect
+    end
+    sort_blocks!(systems, variables)
+    isempty(systems) && return (nothing,)
+
+    variable_blocks = simple_blocks(variables)
+    constraint_blocks = unique(
+        [
+            something(condenser_constraint_block(block), block)
+                for block in simple_blocks(constraints) if sublength(block, constraints) > 0
+        ]
+    )
+    hessians = sort_blocks!(blocks_of_type(nlpHess, variables), variables)
+    blocks = create_vblocks(layout)
     targets = condensing_target[]
-    for DT in Dtargets
-        h0 = hBlocks[findfirst(Base.Fix2(has_parent, DT), hBlocks)]
-        
-        i0 = findfirst(Base.Fix2(has_parent,DT), vBlocks)
-        i1 = findlast(Base.Fix2(has_parent,DT), vBlocks)
-        for i in i0:i1
-            vblocks_args[i].dependent[1] = has_parent_type(vBlocks[i], nlpMSdependent)
-        end
-        j0 = findfirst(Base.Fix2(has_parent, DT.attr[:matchings]), cBlocks)
-        j1 = findlast(Base.Fix2(has_parent, DT.attr[:matchings]), cBlocks)
-        N = count(Base.Fix2(has_parent, DT), hBlocks) - 1
-        
-        push!(targets, condensing_target(N, i0-1, i1, j0-1, j1)) 
+    for system in systems
+        matching_group = system.attr[:matchings]
+        first_matching = findfirst(block -> has_parent(block, matching_group), constraint_blocks)
+        isnothing(first_matching) && continue
+        last_matching = findlast(block -> has_parent(block, matching_group), constraint_blocks)
+        first_variable = findfirst(block -> has_parent(block, system), variable_blocks)
+        last_variable = findlast(block -> has_parent(block, system), variable_blocks)
+        push!(
+            targets, condensing_target(
+                last_matching - first_matching + 1, first_variable - 1, last_variable,
+                first_matching - 1, last_matching
+            )
+        )
     end
-    
-    vblocks = vblocks_args .|> x->vblock(x.size, x.dependent[1], x.bounds_implicit[1])
-    return vblocks, cblocks, hsizes, targets
+    isempty(targets) && return (nothing,)
+    cblocks = [cblock(sublength(block, constraints)) for block in constraint_blocks]
+    hsizes = [sublength(block, variables) for block in hessians]
+    return blocks, cblocks, hsizes, targets
 end
 
-function Condenser(struc::NLPlayout, add_dep_bounds::Integer = 1)
-    @warn "Creating a Condenser from an NLPlayout is highly experimental for now"
-    return Condenser(create_condenser_args(struc)..., add_dep_bounds)
+"""Condense every shooting chain, including stage transitions inside a `MultiStage`."""
+function Condenser(layout::NLPlayout, add_dep_bounds::Integer = 1)
+    args = create_condenser_args(layout)
+    return first(args) === nothing ? nothing : Condenser(args..., Int(add_dep_bounds))
 end
 
-function PartialCondenser(struc::NLPlayout, N_pcond::INT_T, add_dep_bounds::INT_T = 1) where INT_T <: Integer
-    @warn "Creating a (Partial)Condenser from an NLPlayout is highly experimental for now"
-    return PartialCondenser(create_condenser_args(struc)..., N_pcond, add_dep_bounds)
+"""
+    PartialCondenser(layout, N_pcond=nothing, add_dep_bounds=1; split_policy=:global)
+
+With `:global`, split each complete shooting chain, including any stage
+transitions. With `:subsystems`, retain the stage transitions as constraints
+and split each `ShootingStages` subsystem independently. `N_pcond` is the
+number of pieces per target. Use `1` to condense each selected target without
+splitting it. By default, use up to four pieces that each eliminate at least
+one matching row block.
+"""
+function PartialCondenser(
+        layout::NLPlayout, N_pcond::Union{Integer, Nothing} = nothing,
+        add_dep_bounds::Integer = 1; split_policy::Symbol = :global
+    )
+    args = create_condenser_args(layout; split_policy)
+    first(args) === nothing && return nothing
+    max_splits = minimum(target -> max(1, fld(target.n_stages, 2)), last(args))
+    splits = something(N_pcond, min(4, max_splits))
+    1 <= splits <= max_splits ||
+        throw(ArgumentError("N_pcond must be between 1 and $max_splits for this layout and split policy."))
+    return PartialCondenser(args..., Int(splits), Int(add_dep_bounds))
 end

@@ -103,7 +103,7 @@ export BlockSQP2Stats, BlockSQP2Solver,
 include("NLPlayouts/NLPlayouts.jl")
 
 include("layouts.jl")
-export create_vblocks, create_condenser_args
+export create_vblocks, create_condenser_args, to_nlplayout
 
 #ComponentArrays is used by NLPlayouts submodule, so we always use ComponentArrays for now.
 include("ComponentArraysExtension.jl")

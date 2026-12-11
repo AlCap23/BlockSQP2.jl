@@ -22,7 +22,7 @@ function SciMLBase.__init(
         blockIdx::Union{Vector{<:Integer}, Nothing} = nothing,
         vblocks::Union{Vector{BlockSQP2.vblock}, Nothing} = BlockSQP2.vblock[],
         condenser::Union{BlockSQP2.Condenser, Nothing} = nothing,
-        layout::Union{NLPlayouts.NLPlayout, Nothing} = nothing,
+        layout = nothing,
         N_pcond::Union{Int, Nothing} = nothing,
         split_policy::Symbol = :global,
         kwargs...
@@ -30,6 +30,7 @@ function SciMLBase.__init(
     if isnothing(vblocks)
         vblocks = BlockSQP2.vblock[]
     end
+    layout = isnothing(layout) ? nothing : BlockSQP2.to_nlplayout(layout)
     return OptimizationCache(
         prob, opt;
         callback = callback, progress = progress, maxiters = maxiters,

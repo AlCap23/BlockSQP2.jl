@@ -1,6 +1,17 @@
 using .NLPlayouts
 
 """
+    to_nlplayout(layout; kwargs...) -> NLPlayout
+
+Read a layout from another package as an `NLPlayout`. An `NLPlayout` is returned
+as is. With BlockOptStructures.jl loaded, a `BlockOptStructures.NLPLayout` is converted
+(keywords `parameter_copies = :free | :dependent` and `globals = :error | :block`).
+The `layout` keyword of the Optimization.jl interface accepts anything this
+function reads.
+"""
+to_nlplayout(layout::NLPlayout; kwargs...) = layout
+
+"""
 Create vblocks (variable block information) for blockSQP on the C++ side.
 """
 function create_vblocks(nlpLayout::NLPlayout)

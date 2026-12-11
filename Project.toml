@@ -15,18 +15,21 @@ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 blockSQP2_jll = "8a1cb406-4d92-5272-b91c-0b6599bad0b1"
 
 [weakdeps]
+BlockOptStructures = "11f64077-bbd5-4f4d-8477-95119a80e580"
 Corleone = "2751e0db-33e9-4374-b36d-b7219e1e6b40"
 LuxCore = "bb33d45b-7691-41d6-9220-0943567d0623"
 OptimizationBase = "bca83a33-5cc9-4baa-983d-23429ab6bcbb"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [extensions]
+BlockOptStructuresExt = "BlockOptStructures"
 NLPlayoutsCorleone = ["LuxCore", "Corleone"]
 OptimizationExtension = "OptimizationBase"
 SymbolicsHessUtilities = ["OptimizationBase", "Symbolics"]
 
 [compat]
 Aqua = "0.8.14"
+BlockOptStructures = "0.1"
 ComponentArrays = "0.15"
 Corleone = ">= 2.1.0"
 DifferentiationInterface = "0.7.16"
@@ -56,6 +59,7 @@ julia = "1.11"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+BlockOptStructures = "11f64077-bbd5-4f4d-8477-95119a80e580"
 Corleone = "2751e0db-33e9-4374-b36d-b7219e1e6b40"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
@@ -74,4 +78,4 @@ Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["LinearAlgebra", "Optimization", "OptimizationMOI", "Ipopt", "Symbolics", "Test", "DifferentiationInterface", "SparseConnectivityTracer", "SparseMatrixColorings", "ForwardDiff", "SafeTestsets", "Aqua", "Corleone", "OrdinaryDiffEqTsit5", "SciMLSensitivity", "LuxCore", "EnzymeCore"]
+test = ["LinearAlgebra", "Optimization", "OptimizationMOI", "Ipopt", "Symbolics", "Test", "DifferentiationInterface", "SparseConnectivityTracer", "SparseMatrixColorings", "ForwardDiff", "SafeTestsets", "Aqua", "Corleone", "OrdinaryDiffEqTsit5", "SciMLSensitivity", "LuxCore", "EnzymeCore", "BlockOptStructures"]

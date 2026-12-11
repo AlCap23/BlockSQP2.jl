@@ -211,6 +211,9 @@ using SafeTestsets
     @safetestset "NLP layouts and condensing" begin
         include("layouts.jl")
     end
+    @safetestset "BlockOptStructures layouts" begin
+        include("blockoptstructures_layout.jl")
+    end
     @safetestset "Lotka Volterra multistage RK4" begin
         include("examples/test_lotka_multistage.jl")
     end
